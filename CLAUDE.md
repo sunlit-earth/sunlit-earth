@@ -86,6 +86,12 @@ cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [
 `bundle` is the second half of that on its own: it wraps a binary somebody else already built in the archive its platform's users open, writes `build-info.json` beside it, and with `--verify` unpacks the archive and renders from it twice to prove the textures are found. No VM and no hypervisor, which is what lets the GitHub release runners call it; `dist` calls the same functions. `--verify` runs the binary, so it needs a host of the platform being bundled. macOS is a platform here and not a `dist` target, because there is no macOS guest to build one in.
 
 ```bash
+cargo xtask installer --archive <zip> --out <dir> [--verify]
+```
+
+`installer` makes the Windows installer, `sunlit-earth-<version>-windows-x86_64-setup.exe`, from the Windows archive `bundle` wrote, with `assets/windows/sunlit-earth.iss`. It needs Windows and Inno Setup 6. `--verify` installs it for the current user, renders from the installed copy and uninstalls it, so it belongs on a release runner or in a throwaway guest and never on a desktop somebody uses; it refuses where a copy is installed already.
+
+```bash
 cargo xtask manifests --version <version> --assets <dir> --out <dir>
 ```
 

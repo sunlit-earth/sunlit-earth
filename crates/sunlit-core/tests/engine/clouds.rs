@@ -72,18 +72,26 @@ fn cloud_case_params(texture_index: i32, longitude: f32, hour: f32) -> ScenePara
     params
 }
 
-/// Noon UTC, where the frame center of a camera at longitude 180 is as deep into
-/// the night as the globe goes, and midnight, where the same pixels are lit.
-const NIGHT_HOUR: f32 = 12.0;
-const DAY_HOUR: f32 = 0.0;
-
 /// The Congo basin, unlit land on the equator with no city within the window.
 const UNLIT_LAND: f32 = 20.0;
+
+/// The middle of the Atlantic on the equator, with nothing but water in the
+/// window.
+///
+/// Not the Pacific: the map's edges meet at longitude 180, and drawing the
+/// cloud layer with that seam in the frame takes lavapipe tens of seconds, as
+/// the 16x anisotropic sampler does wherever its coordinates jump.
+const OPEN_OCEAN: f32 = -30.0;
 
 /// The hour at which the frame center of a camera at `longitude` is as deep
 /// into the night as the globe goes.
 fn midnight_at(longitude: f32) -> f32 {
-    (NIGHT_HOUR + (180.0 - longitude) / 15.0).rem_euclid(24.0)
+    (-longitude / 15.0).rem_euclid(24.0)
+}
+
+/// The hour at which the same pixels are lit from straight above.
+fn noon_at(longitude: f32) -> f32 {
+    (midnight_at(longitude) + 12.0).rem_euclid(24.0)
 }
 
 /// The night side's ground lifted to near display white by its gamma, so a
@@ -154,8 +162,8 @@ fn a_dayside_cloud_is_brighter_than_a_night_side_one_over_the_grid() {
     let harness = surface(&gpu);
 
     let mut means = Vec::new();
-    for hour in [DAY_HOUR, NIGHT_HOUR] {
-        let pixels = harness.picture(&cloud_case_params(0, 180.0, hour), CLOUD_CASE_SIZE);
+    for hour in [noon_at(OPEN_OCEAN), midnight_at(OPEN_OCEAN)] {
+        let pixels = harness.picture(&cloud_case_params(0, OPEN_OCEAN, hour), CLOUD_CASE_SIZE);
         means.push(center_window_mean(&pixels, CLOUD_CASE_SIZE));
     }
     let (lit, unlit) = (means[0], means[1]);
@@ -179,12 +187,13 @@ fn day_and_night_light_the_clouds_evenly() {
     let gpu = gpu();
     let harness = surface(&gpu);
     let read = |mode: i32, hour: f32| {
-        let pixels = harness.picture(&cloud_case_params(mode, 180.0, hour), CLOUD_CASE_SIZE);
+        let pixels = harness.picture(&cloud_case_params(mode, OPEN_OCEAN, hour), CLOUD_CASE_SIZE);
         center_window_mean(&pixels, CLOUD_CASE_SIZE)
     };
 
-    let (day_at_noon, day_at_midnight) = (read(1, DAY_HOUR), read(1, NIGHT_HOUR));
-    let (night_at_noon, night_at_midnight) = (read(2, DAY_HOUR), read(2, NIGHT_HOUR));
+    let (noon, midnight) = (noon_at(OPEN_OCEAN), midnight_at(OPEN_OCEAN));
+    let (day_at_noon, day_at_midnight) = (read(1, noon), read(1, midnight));
+    let (night_at_noon, night_at_midnight) = (read(2, noon), read(2, midnight));
     println!(
         "day mode: {day_at_noon:.1} at noon, {day_at_midnight:.1} at midnight; \
          night mode: {night_at_noon:.1} at noon, {night_at_midnight:.1} at midnight"
@@ -222,7 +231,7 @@ fn day_and_night_light_the_clouds_evenly() {
 fn an_opacity_at_zero_switches_off_only_its_own_hemisphere() {
     let gpu = gpu();
     let harness = surface(&gpu);
-    let base = with_a_lit_night_ground(&cloud_case_params(3, 180.0, NIGHT_HOUR));
+    let base = with_a_lit_night_ground(&cloud_case_params(3, OPEN_OCEAN, midnight_at(OPEN_OCEAN)));
     let read = |day: f32, night: f32| {
         let pixels = harness.picture(
             &SceneParams {
@@ -269,7 +278,7 @@ fn the_night_opacity_reaches_full_cover() {
     let base = SceneParams {
         cloud_haze_equator: 0.0,
         cloud_haze_pole: 0.0,
-        ..with_a_lit_night_ground(&cloud_case_params(3, 180.0, NIGHT_HOUR))
+        ..with_a_lit_night_ground(&cloud_case_params(3, OPEN_OCEAN, midnight_at(OPEN_OCEAN)))
     };
 
     // The banded map is 255 or nothing, so any nonzero night opacity covers the

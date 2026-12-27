@@ -715,6 +715,17 @@ fn disk_overlap(r0: f32, r1: f32, d: f32) -> f32 {
     return r0 * r0 * a0 + r1 * r1 * a1 - kite;
 }
 
+/// `atan` and `asin` for the eclipse's angles, all under 0.02, where the two
+/// terms are exact to f32. The built-ins may be off by 7e-5, which is over a
+/// hundredth of the Sun's radius.
+fn small_atan(x: f32) -> f32 {
+    return x - x * x * x / 3.0;
+}
+
+fn small_asin(x: f32) -> f32 {
+    return x + x * x * x / 6.0;
+}
+
 /// The share of sunlight that reaches the place drawn at `n`, `height` above
 /// the ground: the share of the Sun's light the Moon's disk leaves uncovered,
 /// the Sun taken as the block's rings of uniform brightness.
@@ -726,9 +737,9 @@ fn eclipse_light(n: vec3<f32>, height: f32) -> f32 {
         return 1.0;
     }
     let r = length(q - z * axis);
-    let separation = atan(r / z) - atan(r / (z + uniforms.eclipse_moon_to_sun));
-    let moon_radius = asin(uniforms.eclipse_moon_radius / length(q));
-    let sun_radius = asin(uniforms.eclipse_sun_radius / length(q + uniforms.eclipse_moon_to_sun * axis));
+    let separation = small_atan(r / z) - small_atan(r / (z + uniforms.eclipse_moon_to_sun));
+    let moon_radius = small_asin(uniforms.eclipse_moon_radius / length(q));
+    let sun_radius = small_asin(uniforms.eclipse_sun_radius / length(q + uniforms.eclipse_moon_to_sun * axis));
     let moon = moon_radius / sun_radius;
     let d = separation / sun_radius;
     if d >= 1.0 + moon {

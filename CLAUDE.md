@@ -4,7 +4,7 @@ Guidance for Claude Code in this repository. This file is the map and the rules;
 
 ## Project status
 
-Public beta, with breaking changes still expected. Every release ships Windows (x86_64), Linux (x86_64, aarch64) and macOS (x86_64, aarch64) archives on GitHub, and a stable release also updates the Scoop bucket and the Homebrew tap. Windows and Linux are tested in the VMs. Nobody working on the project owns a Mac: macOS is built and exercised only on GitHub's runners. Keep the docs current as the code changes.
+Public beta, with breaking changes still expected. Every release ships Windows (x86_64), Linux (x86_64, aarch64) and macOS (x86_64, aarch64) archives and a Windows installer on GitHub, and a stable release also updates the Scoop bucket and the Homebrew tap. Windows and Linux are tested in the VMs. Nobody working on the project owns a Mac: macOS is built and exercised only on GitHub's runners. Keep the docs current as the code changes.
 
 ## Where to read
 
@@ -119,7 +119,7 @@ crates/sunlit-core/   headless: engine thread, wgpu renderer, WGSL shaders, scen
 crates/sunlit-app/    Slint shell: window, tray, IPC, CLI. Package name sunlit-earth.
 crates/sunlit-ui/     the .slint sources under ui/ and their slint-build step, re-exported by sunlit-earth
 crates/xtask/         VM orchestration, release builds, the icon and star bakes
-assets/               icon sources and bake, the Linux desktop entry
+assets/               icon sources and bake, the Linux desktop entry, the Windows installer's script
 textures/             the Moon, the Milky Way and the 84 cube-map faces (day by month, night, mask), Git LFS;
                       a checkout without the objects holds pointer files
 vm/                   templates and guest scripts, one directory per image slug

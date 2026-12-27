@@ -2,6 +2,16 @@
 
 The [README](../README.md#using-the-app) covers everyday use. This reference contains additional launch options, display diagnostics, the camera fixed toward the Sun, and file locations.
 
+## Installing on Windows
+
+`sunlit-earth-<version>-windows-x86_64-setup.exe` on the [releases page](https://github.com/sunlit-earth/sunlit-earth/releases) installs Sunlit Earth for your user account and needs no administrator rights. Its first page has one choice, a desktop icon, which is off by default, and its last page offers to launch the app. The app goes to `%LOCALAPPDATA%\Programs\Sunlit Earth`, gets an entry in the Start menu and is listed under Settings > Apps > Installed apps. The installer is not signed, so SmartScreen will probably warn about it: click "More info", then "Run anyway".
+
+To upgrade, run the newer installer. If Sunlit Earth is running, it asks before it closes it. Your settings, your choice about the desktop icon and "Start on login" stay as they are.
+
+To uninstall, use Settings > Apps > Installed apps, or right-click the entry in the Start menu. The uninstaller closes the app, removes the program and its shortcuts, and switches "Start on login" off if that entry starts the installed copy. It then asks whether to delete the settings and data in `%LOCALAPPDATA%\SunlitEarth` too, with No as the default. A copy from Scoop or from the zip uses the same folder, and the picture on your desktop may be in it. Data moved elsewhere with the environment overrides below is never deleted.
+
+Both can run without questions, for example from a script: `/VERYSILENT /SUPPRESSMSGBOXES` after the installer's name, or after `unins000.exe` in the program folder. A silent run closes the app without asking and does not start it again, and a silent uninstall always keeps the settings and data. If the app does not close within ten seconds, the run stops with an exit code other than 0 and changes nothing.
+
 ## Installing with a package manager
 
 Stable releases are published to a Scoop bucket and a Homebrew tap of this project's own, [sunlit-earth/scoop-bucket](https://github.com/sunlit-earth/scoop-bucket) and [sunlit-earth/homebrew-tap](https://github.com/sunlit-earth/homebrew-tap). Both are written by `package-managers.yml` when a release is published, and only after the new manifest has been installed and run on every platform it serves ([testing.md](testing.md#cicd)). Prereleases are not published there. The two repositories get their first manifests with the stable 0.2.0 release, so until then they are empty.
@@ -103,6 +113,7 @@ The update window lists every release since the one you run, newest first, with 
 
 - Installed with Scoop: quit Sunlit Earth, then run `scoop update sunlit-earth`, which the window shows in a field with a Copy button. If Scoop still reports the old version as current, run `scoop update` first.
 - Installed with Homebrew: the same with `brew upgrade sunlit-earth` on Linux or `brew upgrade --cask sunlit-earth` on macOS, and `brew update` first if Homebrew reports the old version as current.
+- Installed with the Windows installer: a Download button opens the new installer in the browser. Run it, and it closes Sunlit Earth and replaces the old version. While a release has no installer listed, the button opens the website's download section instead.
 - Unpacked from an archive: a Download button opens the archive for your system in the browser, and below it the window says what to do with it. Where there is no archive for your system, the button opens the website's download section instead.
 
 The tray's entry keeps naming the version until you update. Check for Updates… always checks at once, whatever the schedule and the setting say, and shows a failure with its reason.

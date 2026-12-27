@@ -9,9 +9,9 @@ use crate::mouse_math;
 use crate::{
     AtmosphereSettings, CameraOrientationSettings, CameraPositionSettings, CameraReset,
     CameraStick, CelestialSettings, CloudCoverSettings, CloudSettings, ColorCorrectionSettings,
-    ColorText, DateTimeSettings, FramingSettings, HazeSettings, LightingSettings, MainWindow,
-    MoonSettings, NightglowSettings, OverlayHints, OverlayStyle, ParsedColor, RayleighSettings,
-    SceneSettings, SkySettings, StarSettings, SunSettings, SunriseBandSettings,
+    ColorText, DateTimeSettings, EclipseSettings, FramingSettings, HazeSettings, LightingSettings,
+    MainWindow, MoonSettings, NightglowSettings, OverlayHints, OverlayStyle, ParsedColor,
+    RayleighSettings, SceneSettings, SkySettings, StarSettings, SunSettings, SunriseBandSettings,
     TextureColorSettings,
 };
 use sunlit_core::color::Rgb8;
@@ -950,10 +950,12 @@ pub fn scene_settings(params: &SceneParams) -> SceneSettings {
                 brightness: params.moon_brightness,
                 size: params.moon_size,
                 earthshine: params.moon_earthshine,
+            },
+            eclipse: EclipseSettings {
                 shadow: params.moon_shadow,
-                shadow_umbra: params.moon_shadow_umbra,
-                shadow_reach: params.moon_shadow_reach,
-                shadow_falloff: params.moon_shadow_falloff,
+                umbra: params.moon_shadow_umbra,
+                reach: params.moon_shadow_reach,
+                falloff: params.moon_shadow_falloff,
             },
             stars: StarSettings {
                 intensity: params.star_intensity,
@@ -1136,10 +1138,10 @@ pub fn read_params_from_window(window: &MainWindow, aa_counts: &[u32]) -> SceneP
         moon_brightness: celestial.moon.brightness,
         moon_size: celestial.moon.size,
         moon_earthshine: celestial.moon.earthshine,
-        moon_shadow: celestial.moon.shadow,
-        moon_shadow_umbra: celestial.moon.shadow_umbra,
-        moon_shadow_reach: celestial.moon.shadow_reach,
-        moon_shadow_falloff: celestial.moon.shadow_falloff,
+        moon_shadow: celestial.eclipse.shadow,
+        moon_shadow_umbra: celestial.eclipse.umbra,
+        moon_shadow_reach: celestial.eclipse.reach,
+        moon_shadow_falloff: celestial.eclipse.falloff,
         milky_way_intensity: celestial.sky.milky_way,
         day_ocean_color: rgb8(color.day.ocean),
         night_ocean_color: rgb8(color.night.ocean),

@@ -15,8 +15,8 @@ use sunlit_core::params::SceneParams;
 use sunlit_earth::ui_callbacks;
 use sunlit_earth::{
     AtmosphereSettings, CameraPositionSettings, CelestialSettings, CloudSettings, DateTimeSettings,
-    FramingSettings, LightingSettings, MainWindow, MoonSettings, SkySettings, StarSettings,
-    SunSettings, SunriseBandSettings,
+    EclipseSettings, FramingSettings, LightingSettings, MainWindow, MoonSettings, SkySettings,
+    StarSettings, SunSettings, SunriseBandSettings,
 };
 
 /// The sample counts the tests' adapter offers, in the AA combo box's order.
@@ -134,10 +134,12 @@ fn test_celestial_properties_roundtrip_through_scene_params() {
             brightness: 1.7,
             size: 5.5,
             earthshine: 0.21,
+        },
+        eclipse: EclipseSettings {
             shadow: 0.62,
-            shadow_umbra: 0.12,
-            shadow_reach: 0.45,
-            shadow_falloff: 1.75,
+            umbra: 0.12,
+            reach: 0.45,
+            falloff: 1.75,
         },
         stars: StarSettings {
             intensity: 0.73,
@@ -223,6 +225,7 @@ fn test_celestial_properties_apply_from_scene_params() {
         sky,
         sun,
         moon,
+        eclipse,
         stars,
     } = window.get_celestial();
     let sunrise = window.get_atmosphere().sunrise;
@@ -248,10 +251,10 @@ fn test_celestial_properties_apply_from_scene_params() {
     approx::assert_relative_eq!(moon.brightness, 0.8);
     approx::assert_relative_eq!(moon.size, 3.5);
     approx::assert_relative_eq!(moon.earthshine, 0.17);
-    approx::assert_relative_eq!(moon.shadow, 0.44);
-    approx::assert_relative_eq!(moon.shadow_umbra, 0.08);
-    approx::assert_relative_eq!(moon.shadow_reach, 0.3);
-    approx::assert_relative_eq!(moon.shadow_falloff, 2.25);
+    approx::assert_relative_eq!(eclipse.shadow, 0.44);
+    approx::assert_relative_eq!(eclipse.umbra, 0.08);
+    approx::assert_relative_eq!(eclipse.reach, 0.3);
+    approx::assert_relative_eq!(eclipse.falloff, 2.25);
     approx::assert_relative_eq!(sky.milky_way, 0.35);
 }
 
@@ -9094,9 +9097,6 @@ fn test_the_panels_buttons_stay_put_between_kinds_of_eclipse() {
     );
 }
 
-/// A window whose preview is too short for both the camera panel and the
-/// eclipse panel with its phases.
-const PANEL_COMPACT_WINDOW: (f32, f32) = (1200.0, 640.0);
 /// With the panel open, a bar control's hint stands right above the bar and
 /// the panel's own hints beside the panel, level with their button.
 #[test]
@@ -9125,3 +9125,6 @@ fn test_hints_stay_by_their_controls_with_the_eclipse_panel_open() {
     }
 }
 
+/// A window whose preview is too short for both the camera panel and the
+/// eclipse panel with its phases.
+const PANEL_COMPACT_WINDOW: (f32, f32) = (1200.0, 640.0);

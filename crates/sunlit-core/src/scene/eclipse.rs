@@ -174,30 +174,45 @@ pub fn limb_rings() -> LimbRings {
     rings
 }
 
-/// How the light left is drawn: the four settings of the Moon's shadow.
+/// How the light left is drawn: the four settings of the Moon's shadow and
+/// the light at the eclipse's darkest place, which they are applied from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShadowLook {
     /// How much of the mapping is applied, 0 to 1.
     pub strength: f32,
-    /// The brightness drawn where the Sun is covered.
+    /// The brightness drawn at the darkest place.
     pub umbra: f32,
-    /// The light left at which the shadow has faded out.
+    /// How much more light than the darkest place's the shadow has faded out
+    /// at.
     pub reach: f32,
-    /// The exponent on the eased light left: higher keeps it dark farther.
+    /// The exponent on the light left: 1 / 2.2 is the display's own encoding,
+    /// higher keeps it dark farther.
     pub falloff: f32,
+    /// The light left at the darkest place: zero under an umbra.
+    pub darkest: f32,
 }
 
 impl ShadowLook {
+    /// The settings' look for an eclipse that leaves `darkest` of the light at
+    /// its darkest place: that place keeps the light's brightness in the
+    /// display's encoding, over the umbra setting, and the reach is a share of
+    /// the light between it and full daylight. An umbra changes nothing.
+    #[must_use]
+    pub fn adapted_to(self, darkest: f32) -> Self {
+        let darkest = darkest.clamp(0.0, 1.0);
+        Self {
+            umbra: self.umbra + (1.0 - self.umbra) * darkest.powf(1.0 / 2.2),
+            reach: (self.reach * (1.0 - darkest)).max(MIN_REACH),
+            darkest,
+            ..self
+        }
+    }
+
     /// The brightness drawn where `light_left` is left, before the strength.
     #[must_use]
     pub fn drawn(self, light_left: f32) -> f32 {
-        let x = (light_left / self.reach.max(MIN_REACH)).clamp(0.0, 1.0);
-        let eased = x * x * (3.0 - 2.0 * x);
-        let curve = if eased > 0.0 {
-            eased.powf(self.falloff)
-        } else {
-            0.0
-        };
+        let x = ((light_left - self.darkest) / self.reach.max(MIN_REACH)).clamp(0.0, 1.0);
+        let curve = x * ((x + SOFT_START) / (1.0 + SOFT_START)).powf(self.falloff - 1.0);
         self.umbra + (1.0 - self.umbra) * curve
     }
 
@@ -207,6 +222,11 @@ impl ShadowLook {
         1.0 + (self.drawn(light_left) - 1.0) * self.strength
     }
 }
+
+/// The share of the reach over which the falloff's power curve starts as a
+/// straight line, since its own start is vertical and draws the umbra a rim.
+/// `sphere.wgsl` has it as `ECLIPSE_SOFT_START`.
+const SOFT_START: f32 = 0.03;
 
 /// The smallest reach the mapping divides by, which keeps a reach of zero
 /// from a config off a division by zero.
@@ -354,10 +374,21 @@ pub fn followed_point(shadow: &ShadowAxis) -> (f32, f32) {
 /// The share of the Sun covered at the shadow's center, by area.
 #[must_use]
 pub fn covered_at_center(shadow: &ShadowAxis) -> f32 {
+    1.0 - area_left(shadow, center_on_the_ground(shadow))
+}
+
+/// The share of sunlight left at the shadow's center, the darkest place of
+/// the eclipse on the ground.
+#[must_use]
+pub fn darkest_light(shadow: &ShadowAxis) -> f32 {
+    light_left(shadow, center_on_the_ground(shadow))
+}
+
+fn center_on_the_ground(shadow: &ShadowAxis) -> Vec3 {
     let (latitude, longitude) = shadow_center(shadow);
     let (lat, lon) = (latitude.to_radians(), longitude.to_radians());
     let normal = Vec3::new(lat.cos() * lon.sin(), lat.sin(), lat.cos() * lon.cos());
-    1.0 - area_left(shadow, surface_point(normal, 0.0))
+    surface_point(normal, 0.0)
 }
 
 struct AxisPoint {
@@ -925,7 +956,7 @@ mod tests {
         for (umbra, reach, falloff) in [
             (0.0, 1.0, 0.5),
             (0.2, 0.4, 2.0),
-            (0.5, 0.05, 0.25),
+            (0.5, 0.05, 0.45),
             (0.1, 0.7, 3.0),
         ] {
             let look = ShadowLook {
@@ -933,6 +964,7 @@ mod tests {
                 umbra,
                 reach,
                 falloff,
+                darkest: 0.0,
             };
             approx::assert_relative_eq!(look.drawn(0.0), umbra);
             approx::assert_relative_eq!(look.drawn(reach), 1.0);
@@ -954,6 +986,32 @@ mod tests {
                 assert!((none.shade(light) - 1.0).abs() < f32::EPSILON, "{look:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_darkest_place_keeps_its_light_whatever_the_kind_of_eclipse() {
+        let look = ShadowLook {
+            strength: 1.0,
+            umbra: 0.05,
+            reach: 0.13,
+            falloff: 0.6,
+            darkest: 0.0,
+        };
+        for (at, least, most) in [
+            (datetime!(2024-04-08 12:00 UTC), 0.0, 1e-5),
+            (datetime!(2027-02-06 12:00 UTC), 0.05, 0.15),
+            (datetime!(2025-03-29 12:00 UTC), 0.02, 0.5),
+        ] {
+            let peak = nearest(at).unwrap().peak;
+            let darkest = darkest_light(&crate::scene::sky::shadow_at(peak));
+            assert!((least..=most).contains(&darkest), "{darkest} at {at}");
+            let adapted = look.adapted_to(darkest);
+            let physical = 0.05 + 0.95 * darkest.powf(1.0 / 2.2);
+            approx::assert_relative_eq!(adapted.drawn(darkest), physical);
+            approx::assert_relative_eq!(adapted.drawn(1.0), 1.0);
+            assert!(adapted.drawn(darkest + 0.05) > physical + 0.05);
+        }
+        assert!(look.adapted_to(1.0).drawn(1.0) > 0.999);
     }
 
     #[test]

@@ -91,7 +91,7 @@ struct Uniforms {
     eclipse_umbra: f32,               // 4 bytes, offset 656
     eclipse_reach: f32,               // 4 bytes, offset 660
     eclipse_falloff: f32,             // 4 bytes, offset 664
-    _pad14: f32,                      // 4 bytes, offset 668
+    eclipse_darkest: f32,             // 4 bytes, offset 668
     eclipse_ring_radii: vec4<f32>,    // 16 bytes, offset 672
     eclipse_ring_weights: vec4<f32>,  // 16 bytes, offset 688
 };
@@ -688,6 +688,9 @@ fn shells_follow_the_sun() -> bool {
 /// frame, in the blend mode, so the eclipse fields are filled.
 const FLAG_ECLIPSE: u32 = 32u;
 
+/// `scene::eclipse::SOFT_START`.
+const ECLIPSE_SOFT_START: f32 = 0.03;
+
 /// The place on the WGS84 ellipsoid whose normal is `n`, raised `height`
 /// along it: the true point a fragment of the sphere at `n` stands for.
 fn eclipse_surface_point(n: vec3<f32>, height: f32) -> vec3<f32> {
@@ -746,17 +749,15 @@ fn eclipse_light(n: vec3<f32>, height: f32) -> f32 {
 }
 
 /// What the eclipse leaves of every term that is sunlight at `n`, `height`
-/// above the ground: the umbra's brightness where nothing is left, rising on
-/// an eased curve to full light where the light left reaches the reach,
+/// above the ground: the darkest place's own brightness there, rising on a
+/// power curve to full light where the light left is the reach above it,
 /// scaled by the strength setting. Exactly one outside the gate.
 fn eclipse_shade(n: vec3<f32>, height: f32) -> f32 {
     if (uniforms.flags & FLAG_ECLIPSE) == 0u {
         return 1.0;
     }
-    let x = clamp(eclipse_light(n, height) / uniforms.eclipse_reach, 0.0, 1.0);
-    let eased = smoothstep(0.0, 1.0, x);
-    // pow(0, y) is exp2(y * log2(0)), a NaN at a falloff of zero.
-    let curve = select(0.0, pow(eased, uniforms.eclipse_falloff), eased > 0.0);
+    let x = clamp((eclipse_light(n, height) - uniforms.eclipse_darkest) / uniforms.eclipse_reach, 0.0, 1.0);
+    let curve = x * pow((x + ECLIPSE_SOFT_START) / (1.0 + ECLIPSE_SOFT_START), uniforms.eclipse_falloff - 1.0);
     let drawn = uniforms.eclipse_umbra + (1.0 - uniforms.eclipse_umbra) * curve;
     return mix(1.0, drawn, uniforms.eclipse_strength);
 }

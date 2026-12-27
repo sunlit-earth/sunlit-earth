@@ -194,13 +194,13 @@ uniform_block! {
     eclipse_sun_radius: f32 as f32,
     eclipse_earth_radius: f32 as f32,
     eclipse_earth_e2: f32 as f32,
-    /// The shadow's look: the brightness drawn where the Sun is covered, the
-    /// light left at which the shadow has faded out, and the exponent on the
-    /// eased light left between the two.
+    /// The shadow's look: the brightness drawn at the eclipse's darkest
+    /// place, how much more light the shadow has faded out at, the exponent
+    /// between the two, and the light left at the darkest place.
     eclipse_umbra: f32 as f32,
     eclipse_reach: f32 as f32,
     eclipse_falloff: f32 as f32,
-    _pad14: f32 as f32,
+    eclipse_darkest: f32 as f32,
     /// The Sun's limb darkening as four rings of uniform brightness: their
     /// outer radii in the Sun's and their shares of its light, constants
     /// carried here for the reason the radii above are.

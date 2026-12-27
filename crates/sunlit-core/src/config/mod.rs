@@ -368,7 +368,8 @@ pub struct AppConfig {
     /// at which it has faded out: 1 is the penumbra's outer edge.
     pub moon_shadow_reach: f32,
     /// How long the shadow stays dark going outward from the umbra, as the
-    /// exponent on its eased light left: higher keeps it dark farther.
+    /// exponent on its light left: 1 / 2.2 is the display's own encoding,
+    /// higher keeps it dark farther.
     pub moon_shadow_falloff: f32,
     /// Brightness of the diffuse Milky Way panorama, and the switch that puts
     /// it in the scene at all: zero skips the draw.
@@ -542,10 +543,10 @@ impl Default for AppConfig {
             moon_brightness: 1.0,
             moon_size: 2.5,
             moon_earthshine: 0.15,
-            moon_shadow: 1.0,
-            moon_shadow_umbra: 0.0,
-            moon_shadow_reach: 1.0,
-            moon_shadow_falloff: 0.5,
+            moon_shadow: 0.98,
+            moon_shadow_umbra: 0.03,
+            moon_shadow_reach: 0.5,
+            moon_shadow_falloff: 0.45,
             milky_way_intensity: 0.2,
             day_ocean_color: Rgb8::new(10, 30, 60),
             night_ocean_color: Rgb8::new(5, 5, 15),

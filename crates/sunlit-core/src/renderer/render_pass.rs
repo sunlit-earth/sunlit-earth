@@ -209,6 +209,16 @@ pub(super) fn write_uniforms<'a>(
         },
     });
     let shadow = draws_eclipse(params, &inputs.sky).then_some(inputs.sky.shadow);
+    let look = shadow.map(|shadow| {
+        eclipse::ShadowLook {
+            strength: params.moon_shadow,
+            umbra: params.moon_shadow_umbra,
+            reach: params.moon_shadow_reach,
+            falloff: params.moon_shadow_falloff,
+            darkest: 0.0,
+        }
+        .adapted_to(eclipse::darkest_light(&shadow))
+    });
     let rings = eclipse::limb_rings();
     let uniforms = Uniforms {
         mvp: mvp.to_cols_array(),
@@ -312,15 +322,15 @@ pub(super) fn write_uniforms<'a>(
         eclipse_moon: shadow.map_or([0.0; 3], |shadow| shadow.moon.into()),
         eclipse_moon_to_sun: shadow.map_or(0.0, |shadow| shadow.moon_to_sun),
         eclipse_axis: shadow.map_or([0.0; 3], |shadow| shadow.axis.into()),
-        eclipse_strength: shadow.map_or(0.0, |_| params.moon_shadow),
+        eclipse_strength: look.map_or(0.0, |look| look.strength),
         eclipse_moon_radius: eclipse::MOON_RADIUS,
         eclipse_sun_radius: eclipse::SUN_RADIUS,
         eclipse_earth_radius: eclipse::EQUATORIAL_RADIUS,
         eclipse_earth_e2: eclipse::ECCENTRICITY_SQUARED,
-        eclipse_umbra: shadow.map_or(0.0, |_| params.moon_shadow_umbra),
-        eclipse_reach: shadow.map_or(0.0, |_| params.moon_shadow_reach.max(eclipse::MIN_REACH)),
-        eclipse_falloff: shadow.map_or(0.0, |_| params.moon_shadow_falloff),
-        _pad14: 0.0,
+        eclipse_umbra: look.map_or(0.0, |look| look.umbra),
+        eclipse_reach: look.map_or(0.0, |look| look.reach),
+        eclipse_falloff: look.map_or(0.0, |look| look.falloff),
+        eclipse_darkest: look.map_or(0.0, |look| look.darkest),
         eclipse_ring_radii: rings.radii,
         eclipse_ring_weights: rings.weights,
     };

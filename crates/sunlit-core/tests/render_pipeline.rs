@@ -804,7 +804,7 @@ fn default_test_uniforms(size: u32) -> Uniforms {
         eclipse_umbra: 0.0,
         eclipse_reach: 1.0,
         eclipse_falloff: 0.5,
-        _pad14: 0.0,
+        eclipse_darkest: 0.0,
         eclipse_ring_radii: sunlit_core::scene::eclipse::limb_rings().radii,
         eclipse_ring_weights: sunlit_core::scene::eclipse::limb_rings().weights,
     }
@@ -1043,6 +1043,7 @@ fn uniform_readback() {
         output[106 + i] = uniforms.eclipse_ring_radii[i];
         output[110 + i] = uniforms.eclipse_ring_weights[i];
     }
+    output[114] = uniforms.eclipse_darkest;
 }
 ";
 
@@ -1051,7 +1052,7 @@ fn uniform_readback() {
 ///
 /// One row per value rather than one per field, so a field that moves is named
 /// by the row that fails instead of hiding inside a wider assertion.
-const PROBED_FIELDS: [(f32, &str); 114] = [
+const PROBED_FIELDS: [(f32, &str); 115] = [
     (1.0, "mvp[0][0]"),
     (2.0, "mvp[1][1]"),
     (3.0, "mvp[2][2]"),
@@ -1166,6 +1167,7 @@ const PROBED_FIELDS: [(f32, &str); 114] = [
     (0.66, "eclipse_ring_weights.y"),
     (0.77, "eclipse_ring_weights.z"),
     (0.88, "eclipse_ring_weights.w"),
+    (0.043, "eclipse_darkest"),
 ];
 
 #[allow(clippy::too_many_lines)]
@@ -1298,7 +1300,7 @@ fn uniform_buffer_field_offsets_match_wgsl() {
         eclipse_umbra: 0.21,
         eclipse_reach: 0.37,
         eclipse_falloff: 1.9,
-        _pad14: 0.0,
+        eclipse_darkest: 0.043,
         eclipse_ring_radii: [0.11, 0.22, 0.33, 0.44],
         eclipse_ring_weights: [0.55, 0.66, 0.77, 0.88],
     };
@@ -1618,6 +1620,7 @@ fn check_the_eclipse_rule(ctx: &RenderContext, shader: &wgpu::ShaderModule) {
         umbra: 0.15,
         reach: 0.6,
         falloff: 1.7,
+        darkest: 0.0,
     };
     let pipeline = ctx
         .device
@@ -1642,6 +1645,7 @@ fn check_the_eclipse_rule(ctx: &RenderContext, shader: &wgpu::ShaderModule) {
         let found = eclipse::nearest(at).expect("an eclipse");
         assert_eq!(found.kind, kind);
         let shadow = sunlit_core::scene::sky::shadow_at(found.peak);
+        let look = look.adapted_to(eclipse::darkest_light(&shadow));
         let points: Vec<[f32; 4]> = ECLIPSE_HEIGHTS
             .iter()
             .flat_map(|height| {
@@ -1659,6 +1663,7 @@ fn check_the_eclipse_rule(ctx: &RenderContext, shader: &wgpu::ShaderModule) {
             eclipse_umbra: look.umbra,
             eclipse_reach: look.reach,
             eclipse_falloff: look.falloff,
+            eclipse_darkest: look.darkest,
             ..default_test_uniforms(64)
         };
         let uniform_buf = ctx

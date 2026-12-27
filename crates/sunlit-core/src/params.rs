@@ -148,7 +148,7 @@ pub struct SceneParams {
     pub moon_shadow_umbra: f32,
     /// The light left at which the shadow has faded out.
     pub moon_shadow_reach: f32,
-    /// The exponent on the shadow's eased light left.
+    /// The exponent on the shadow's light left.
     pub moon_shadow_falloff: f32,
 
     // The Milky Way

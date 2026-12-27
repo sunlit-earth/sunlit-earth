@@ -156,6 +156,10 @@ jobs:
             echo "Bump [workspace.package] version, or tag v$version."
             exit 1
           fi
+          if [[ "$version" != *-* ]] && ! grep -qF "## [$version]" CHANGELOG.md; then
+            echo "CHANGELOG.md has no section for $version, and the release notes are made from it."
+            exit 1
+          fi
         shell: bash
 
       - name: Build
@@ -233,6 +237,10 @@ jobs:
     if: ${{ startsWith(github.ref, 'refs/tags/') && (github.event_name == 'push' || inputs.publish) }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
@@ -261,10 +269,30 @@ jobs:
           ls -l release
         shell: bash
 
+      # A prerelease without a changelog section gets the notes GitHub generates.
+      - name: Write the release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          echo "title=Sunlit Earth $version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]] && ! grep -qF "## [$version]" CHANGELOG.md; then
+            echo "generate=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 .github/scripts/release-notes.py CHANGELOG.md "$version" \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" > notes.md
+          cat notes.md
+          echo "generate=false" >> "$GITHUB_OUTPUT"
+          echo "path=notes.md" >> "$GITHUB_OUTPUT"
+        shell: bash
+
       # Always a draft: making a release public is done by hand on GitHub.
       - uses: softprops/action-gh-release@v3
         with:
+          name: ${{ steps.notes.outputs.title }}
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.generate }}
           draft: true
           files: release/*
           prerelease: ${{ contains(github.ref_name, '-') }}
-          generate_release_notes: true

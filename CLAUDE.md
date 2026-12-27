@@ -103,7 +103,7 @@ cargo xtask manifests --version <version> --assets <dir> --out <dir>
 Follow `docs/releasing.md`, which has what to write and review, and the steps. The rules that matter most:
 
 - The release commit on `main` holds `Cargo.toml` and `Cargo.lock` alone and is named `Release X.Y.Z`. Pushing the tag `vX.Y.Z` starts `release.yml`, which creates the draft release. Nobody creates the release by hand, and publishing the draft is left to the user.
-- `CHANGELOG.md` and the highlights in `changes.toml` of `sunlit-earth/website` are in place before the draft is published; the download links in README follow after it, with the user's permission like any README edit.
+- The version's section in `CHANGELOG.md` is on `main` before the tag, because `release.yml` makes the release notes from it and refuses a stable tag without one. The highlights in `changes.toml` of `sunlit-earth/website` are in place before the draft is published; the download links in README follow after it, with the user's permission like any README edit.
 - A published tag is never moved.
 
 ### Rare

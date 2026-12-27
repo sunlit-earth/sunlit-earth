@@ -510,11 +510,11 @@ fn a_watch_asks_nothing_once_stopped_or_while_the_auto_refresh_is_off() {
     advance(group, COVER_RECHECK);
     assert_eq!(group.probe.asked(), 0, "there is no refresh to pause");
 
+    group.engine.send(EngineCommand::WatchCover(false));
     group.engine.send(EngineCommand::SetAutoRefresh {
         enabled: true,
         interval: INTERVAL,
     });
-    group.engine.send(EngineCommand::WatchCover(false));
     advance(group, COVER_RECHECK);
     assert_eq!(group.probe.asked(), 0, "nobody watches");
 }

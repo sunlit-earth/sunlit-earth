@@ -7,18 +7,36 @@ The rendered image updates in the background, reflecting the current time of
 day, cloud cover, the positions of the Sun, Moon, and stars, and other
 real-world conditions.
 
-Running it
-----------
+There are two ways to run Sunlit Earth on Windows. Follow the section for
+the one you downloaded.
 
-1. If you downloaded the zip file, extract all of it somewhere you like.
-   Keep the files together: sunlit-earth.exe finds its Earth images in the
-   textures folder next to it. If you used the installer, this is already
-   done.
-2. Double-click sunlit-earth.exe, or start Sunlit Earth from the Start menu
-   if you used the installer.
-3. The first time you run the downloaded program or installer, Windows will
-   probably show a blue "Windows protected your PC" dialog with only a
-   "Don't run" button. See below.
+Installer (sunlit-earth-...-setup.exe)
+--------------------------------------
+
+Start:      Open Sunlit Earth from the Start menu. If you chose not to have
+            an entry there, open sunlit-earth.exe in the folder
+            %LOCALAPPDATA%\Programs\Sunlit Earth.
+Upgrade:    Download the newer installer and run it. It closes Sunlit Earth
+            and keeps your settings.
+Uninstall:  In Windows, open Settings > Apps > Installed apps and choose
+            Sunlit Earth. The uninstaller asks whether to delete your
+            settings and data too.
+
+Portable release (the zip file)
+-------------------------------
+
+Start:      Extract the whole zip file to a folder of your choice and
+            double-click sunlit-earth.exe. Keep the files together, because
+            the app finds its Earth images in the textures folder next to
+            it.
+Upgrade:    Quit Sunlit Earth, extract the newer zip file, and copy the
+            files in its folder over the old ones. Your settings are kept.
+Remove:     Turn off "Start on login" if you use it, quit Sunlit Earth, and
+            delete the folder. Your settings and data stay in
+            %LOCALAPPDATA%\SunlitEarth until you delete that folder too.
+
+Using Sunlit Earth
+------------------
 
 Choose a view, click "Set as Wallpaper", and enable "Auto-refresh wallpaper"
 to keep the wallpaper up to date. Closing the window keeps the app running
@@ -27,31 +45,25 @@ in the system tray; right-click the tray icon and choose Quit to end it.
 Settings, caches and log files are stored in %LOCALAPPDATA%\SunlitEarth.
 Run "sunlit-earth.exe --help" in a terminal for command line options.
 
-If you used the installer
--------------------------
-
-To upgrade, download the newer installer and run it. It closes Sunlit Earth
-and keeps your settings. To uninstall, open Settings > Apps > Installed apps
-in Windows and choose Sunlit Earth. The uninstaller asks whether to delete
-your settings and data too.
-
 About "Windows protected your PC"
 ---------------------------------
+
+The first time you run the installer or the portable release, Windows might
+show a blue dialog with this title and only a "Don't run" button.
+To continue, click "More info", and a "Run anyway" button appears.
 
 Microsoft Defender SmartScreen shows this warning for programs downloaded
 from the internet that have not built up a reputation with Microsoft yet.
 Sunlit Earth is new and is not signed with a code signing certificate, so
 it gets the warning. It does not mean that anything harmful was found.
 
-The button to continue is hidden: click "More info", and a "Run anyway"
-button appears. Windows remembers that choice for this copy, so the warning
-does not come back on later starts. A new version you download may show it
-once more.
+Windows remembers your choice for this copy, so the warning does not come
+back on later starts. A new version you download may show it once more.
 
 Help and source code
 --------------------
 
-Project page:  https://github.com/sunlit-earth/sunlit-earth
+Homepage:      https://sunlit.earth
 Bug reports:   https://github.com/sunlit-earth/sunlit-earth/issues
 New releases:  https://github.com/sunlit-earth/sunlit-earth/releases
 

@@ -51,7 +51,7 @@ in ~/Library/Application Support/SunlitEarth.
 Help and source code
 --------------------
 
-Project page:  https://github.com/sunlit-earth/sunlit-earth
+Homepage:      https://sunlit.earth
 Bug reports:   https://github.com/sunlit-earth/sunlit-earth/issues
 New releases:  https://github.com/sunlit-earth/sunlit-earth/releases
 

@@ -2,6 +2,17 @@
 
 Notable changes to Sunlit Earth, for people who use it. The GitHub release pages list every merged pull request.
 
+## [0.6.0] - 2026-12-27
+
+- Solar eclipses: the Moon's shadow now moves across the Earth, and a new eclipse mode finds past and future eclipses. ([#90](https://github.com/sunlit-earth/sunlit-earth/pull/90))
+- Windows installer, as a third option besides the portable release and Scoop. ([#103](https://github.com/sunlit-earth/sunlit-earth/pull/103))
+- Full screen mode that shows only the Earth and the controls on it. ([#92](https://github.com/sunlit-earth/sunlit-earth/pull/92))
+- Export the scene as a PNG or JPEG in any size your device supports, with File > Export Image. ([#93](https://github.com/sunlit-earth/sunlit-earth/pull/93))
+- Sunlit Earth checks for new versions once a day and informs you how to update. ([#97](https://github.com/sunlit-earth/sunlit-earth/pull/97))
+- Automatic wallpaper updates are paused while another application is full screen, to avoid impacting games and video playback. ([#100](https://github.com/sunlit-earth/sunlit-earth/pull/100))
+- Other changes: a menu bar and an updated tray menu ([#91](https://github.com/sunlit-earth/sunlit-earth/pull/91)), frame guides for 16:9 and 4:3 at any window size ([#101](https://github.com/sunlit-earth/sunlit-earth/pull/101)), a restored window always fits the screen ([#99](https://github.com/sunlit-earth/sunlit-earth/pull/99))
+- The first start after the update will take a bit longer, because the surface textures have to be prepared again. ([#96](https://github.com/sunlit-earth/sunlit-earth/pull/96))
+
 ## [0.5.0] - 2026-10-25
 
 - Camera and time controls directly in the scene preview. It's now easier to discover how camera controls work and all keyboard shortcuts are documented. Time controls allow you to control time. Try it, it's fun! ([#82](https://github.com/sunlit-earth/sunlit-earth/pull/82))
@@ -44,6 +55,7 @@ Notable changes to Sunlit Earth, for people who use it. The GitHub release pages
 
 - First public release, for Windows and Linux.
 
+[0.6.0]: https://github.com/sunlit-earth/sunlit-earth/releases/tag/v0.6.0
 [0.5.0]: https://github.com/sunlit-earth/sunlit-earth/releases/tag/v0.5.0
 [0.4.0]: https://github.com/sunlit-earth/sunlit-earth/releases/tag/v0.4.0
 [0.3.0]: https://github.com/sunlit-earth/sunlit-earth/releases/tag/v0.3.0

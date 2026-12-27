@@ -89,7 +89,7 @@ cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [
 cargo xtask installer --archive <zip> --out <dir> [--verify]
 ```
 
-`installer` makes the Windows installer, `sunlit-earth-<version>-windows-x86_64-setup.exe`, from the Windows archive `bundle` wrote, with `assets/windows/sunlit-earth.iss`. It needs Windows and Inno Setup 6. `--verify` installs it for the current user, renders from the installed copy and uninstalls it, so it belongs on a release runner or in a throwaway guest and never on a desktop somebody uses; it refuses where a copy is installed already.
+`installer` makes the Windows installer, `sunlit-earth-<version>-windows-x86_64-setup.exe`, from the Windows archive `bundle` wrote, with `assets/windows/sunlit-earth.iss`. It needs Windows and Inno Setup 6. `--verify` installs it for the current user, renders from the installed copy and uninstalls it, so it belongs on a release runner or in a throwaway guest and never on a desktop somebody uses; it refuses where a copy is installed already or running.
 
 ```bash
 cargo xtask manifests --version <version> --assets <dir> --out <dir>

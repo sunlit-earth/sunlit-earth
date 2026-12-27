@@ -426,7 +426,7 @@ Neither command touches anything that is not the xtask's own. Every VM it create
 
 The images live outside the repository, in `%LOCALAPPDATA%\SunlitEarth\vm` on Windows and `~/.local/share/SunlitEarth/vm` on Linux. Set `SUNLIT_EARTH_VM_DIR` to put them somewhere else, on a bigger disk for instance. Measured on this host: the Windows image is 14.9 GiB of qcow2 plus 19.3 GiB of VHDX, `windows-builder` 13.5 GiB, the Debian image 4.0 GiB, and `linux-builder` 3.1 GiB, with the Windows download another 6.6 GB, which comes to 64.8 GiB in all. Budget 70 to 80 GB for all four images plus their overlays and the media, and remember that an overlay grows with what a run writes into it: a release build's `target/release` lives in one, and one came to 6.2 GiB.
 
-On Windows the default store is inside the app's own data folder, so answering Yes when the app's uninstaller offers to delete the settings and data deletes the images too.
+On Windows the default store is inside the app's own data folder. The app's uninstaller keeps it: answering Yes when it offers to delete the settings and data deletes everything in that folder except `vm`.
 
 The build caches are on top of that and grow with use rather than with the images: 737.6 MiB for `windows-builder` and 734.8 MiB for `linux-builder`, so 1.4 GiB once both targets have been built once. Each is two archives and their sidecars, and each replaces itself on the next build rather than accumulating. `vm purge <image> --cache` frees one and `vm purge all --cache` frees both, at the cost of making the next release build a cold one.
 

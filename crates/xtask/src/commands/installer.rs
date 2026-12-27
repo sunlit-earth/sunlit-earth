@@ -7,7 +7,7 @@
 //!
 //! `--verify` installs for real, into the registry and the Start menu of
 //! whoever runs it, and is meant for a release runner or a throwaway guest. It
-//! refuses to start where a copy is already installed, and what it takes back
+//! refuses to start where a copy is already installed or running, and what it takes back
 //! after a failure is only what points into its own scratch directory.
 
 use std::path::{Path, PathBuf};
@@ -234,6 +234,44 @@ fn refusal(found: &Registration) -> Option<String> {
     Some(format!(
         "{what}, and --verify installs and uninstalls for real, which would replace \
          and then remove it. Run it on a release runner or in a throwaway guest."
+    ))
+}
+
+/// The process name of the app, and the mutex a copy in tray mode holds.
+fn running_query(script: &str) -> Result<String, String> {
+    let mutex =
+        define(script, "AppMutex").ok_or_else(|| format!("{SCRIPT} has no `#define AppMutex`"))?;
+    Ok(format!(
+        "$found = @(Get-Process -Name {name} -ErrorAction SilentlyContinue | ForEach-Object {{
+         \x20 if ($_.Path) {{ $_.Path }} else {{ \"process $($_.Id)\" }}
+         }})
+         $mutex = $null
+         if ($found.Count -eq 0 -and [Threading.Mutex]::TryOpenExisting({mutex}, [ref]$mutex)) {{
+         \x20 $mutex.Dispose()
+         \x20 $found = @('a process of another name')
+         }}
+         $found
+",
+        name = ps_quote(bundle::PACKAGE),
+        mutex = ps_quote(mutex),
+    ))
+}
+
+/// Refuse a verification where it would touch somebody's copy: an installed
+/// one, which it would replace, or a running one, which its uninstaller closes.
+fn check_untouched(runner: &dyn Runner, places: &Places, script: &str) -> Result<(), String> {
+    if let Some(why) = refusal(&places.read(runner)?) {
+        return Err(why);
+    }
+    let running = run_powershell(runner, &running_query(script)?)?;
+    let running: Vec<&str> = running.lines().map(str::trim).collect();
+    if running.iter().all(|line| line.is_empty()) {
+        return Ok(());
+    }
+    Err(format!(
+        "Sunlit Earth is running ({}), and --verify runs the uninstaller, which would close \
+         it. Quit it first, or run this on a release runner or in a throwaway guest.",
+        running.join(", ")
     ))
 }
 
@@ -484,10 +522,8 @@ pub fn run(runner: &dyn Runner, options: &Options) -> Result<u8, String> {
     let script = std::fs::read_to_string(&script_path)
         .map_err(|e| format!("cannot read {}: {e}", script_path.display()))?;
     let places = Places::of(&script)?;
-    if options.verify
-        && let Some(why) = refusal(&places.read(runner)?)
-    {
-        return Err(why);
+    if options.verify {
+        check_untouched(runner, &places, &script)?;
     }
 
     let compiler =
@@ -706,6 +742,43 @@ mod tests {
             shortcut: Some(r"D:\mine\sunlit-earth.exe".to_owned()),
         };
         assert!(refusal(&shortcut).is_some_and(|why| why.contains(r"D:\mine")));
+    }
+
+    #[test]
+    fn a_running_copy_refuses_a_verification() {
+        let check = |running: &str| {
+            let runner = FakeRunner::new()
+                .on(
+                    "ConvertTo-Json",
+                    CommandOutput::ok(r#"{"entry":null,"shortcut":null}"#),
+                )
+                .on("Get-Process", CommandOutput::ok(running));
+            check_untouched(&runner, &Places::of(&script()).unwrap(), &script())
+        };
+        assert_eq!(check(""), Ok(()));
+        assert_eq!(check("\r\n"), Ok(()));
+        let why = check("D:\\apps\\sunlit-earth.exe\r\n").expect_err("a refusal");
+        assert!(
+            why.contains("is running") && why.contains(r"D:\apps\sunlit-earth.exe"),
+            "{why}"
+        );
+    }
+
+    /// The default VM store is inside the folder the uninstaller offers to
+    /// delete.
+    #[test]
+    fn the_uninstaller_keeps_the_vm_store() {
+        let script = script();
+        assert_eq!(define(&script, "DataFolder"), Some(store::DATA_FOLDER));
+        assert_eq!(define(&script, "VmFolder"), Some(store::STORE_FOLDER));
+        assert!(script.contains("CompareText(Found.Name, '{#VmFolder}') <> 0"));
+    }
+
+    #[test]
+    fn nothing_is_deleted_before_the_new_files_are_in_place() {
+        let script = script();
+        assert!(!script.contains("[InstallDelete]"));
+        assert!(script.contains("AllowCancelDuringInstall=no"));
     }
 
     #[test]

@@ -260,6 +260,12 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// The application's data folder, which the default store is in.
+pub const DATA_FOLDER: &str = "SunlitEarth";
+
+/// The default store's folder in it, which the app's uninstaller keeps.
+pub const STORE_FOLDER: &str = "vm";
+
 /// Pick the image store: the override if set, else the platform's local data
 /// directory beside the application's own state.
 pub fn resolve_store(
@@ -270,7 +276,7 @@ pub fn resolve_store(
         return Ok(Store::new(dir));
     }
     data_local
-        .map(|base| Store::new(base.join("SunlitEarth").join("vm")))
+        .map(|base| Store::new(base.join(DATA_FOLDER).join(STORE_FOLDER)))
         .ok_or_else(|| {
             format!(
                 "no local data directory on this host; set {VM_DIR_ENV} to the \

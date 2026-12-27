@@ -199,6 +199,10 @@ fn instance_name(name: &str) -> String {
     name.to_owned()
 }
 
+/// The name an instance claims in tray mode, without `--ipc-socket`. On
+/// Windows it is a mutex, which the uninstaller looks for.
+pub const APP_INSTANCE: &str = "sunlit-earth-app";
+
 /// How long a hidden start on Linux waits for a tray host to appear before it
 /// decides the session has none.
 pub const TRAY_HOST_WAIT: Duration = Duration::from_secs(10);

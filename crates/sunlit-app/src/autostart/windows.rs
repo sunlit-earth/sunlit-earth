@@ -15,6 +15,13 @@ use super::{ARGS, Autostart};
 /// The name of the value under both keys.
 pub const VALUE_NAME: &str = "SunlitEarth";
 
+/// The key under `HKEY_CURRENT_USER` that Windows starts programs from.
+pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+/// The key where Windows records an entry that was switched off.
+pub const APPROVED_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
 /// The command line a `Run` value holds for `exe`.
 ///
 /// :param exe: the executable, as `current_exe()` gave it
@@ -153,9 +160,8 @@ impl Location {
     pub fn system() -> Self {
         sunlit_core::user_state::require("the startup entry in the registry");
         Self {
-            run_key: r"Software\Microsoft\Windows\CurrentVersion\Run".to_owned(),
-            approved_key: r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
-                .to_owned(),
+            run_key: RUN_KEY.to_owned(),
+            approved_key: APPROVED_KEY.to_owned(),
         }
     }
 }

@@ -131,6 +131,7 @@ fn windows_window(rect: Rect) -> WindowsWindow {
         minimized: false,
         cloaked: false,
         tool_window: false,
+        caption: false,
         layered: false,
         transparent: false,
     }
@@ -240,6 +241,34 @@ fn each_windows_skip_rule_skips() {
         ))
         .is_some()
     );
+}
+
+#[test]
+fn a_full_screen_window_in_the_background_covers_one_pixel_short_of_the_bottom() {
+    let monitors = [windows_monitors().remove(0)];
+    let monitor = monitors[0].rect;
+    let covers = |rect: Rect, caption: bool| {
+        let window = WindowsWindow {
+            caption,
+            ..windows_window(rect)
+        };
+        matches!(
+            windows_coverage(&[window], &monitors, NotificationState::Other, 1),
+            Coverage::Covered(_)
+        )
+    };
+    let short_by = |pixels: i64| Rect {
+        bottom: monitor.bottom - pixels,
+        ..monitor
+    };
+    assert!(covers(short_by(1), false));
+    assert!(!covers(short_by(2), false));
+    assert!(!covers(short_by(1), true), "a window with a title bar");
+    let narrow = Rect {
+        right: monitor.right - 1,
+        ..monitor
+    };
+    assert!(!covers(narrow, false), "only the bottom edge is forgiven");
 }
 
 #[test]

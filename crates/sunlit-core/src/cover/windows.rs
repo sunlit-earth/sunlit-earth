@@ -14,9 +14,9 @@ use windows_sys::Win32::UI::Shell::{
     QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    EnumWindows, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_CAPTION, WS_EX_LAYERED,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows_sys::core::BOOL;
 
@@ -181,9 +181,12 @@ fn describe(hwnd: HWND) -> Option<WindowsWindow> {
         #[expect(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
-            reason = "the extended style is a 32-bit flag set in a pointer-sized long"
+            reason = "the styles are 32-bit flag sets in a pointer-sized long"
         )]
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let (style, ex_style) = (
+            GetWindowLongPtrW(hwnd, GWL_STYLE) as u32,
+            GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32,
+        );
         let mut class = [0u16; 256];
         let len = GetClassNameW(hwnd, class.as_mut_ptr(), 256);
         let class = String::from_utf16_lossy(&class[..usize::try_from(len).unwrap_or(0)]);
@@ -195,6 +198,7 @@ fn describe(hwnd: HWND) -> Option<WindowsWindow> {
             visible: true,
             minimized: IsIconic(hwnd) != 0,
             cloaked: cloaked_ok && cloaked != 0,
+            caption: style & WS_CAPTION == WS_CAPTION,
             tool_window: ex_style & WS_EX_TOOLWINDOW != 0,
             layered: ex_style & WS_EX_LAYERED != 0,
             transparent: ex_style & WS_EX_TRANSPARENT != 0,

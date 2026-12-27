@@ -246,6 +246,8 @@ pub struct WindowsWindow {
     pub minimized: bool,
     pub cloaked: bool,
     pub tool_window: bool,
+    /// Has a title bar, which a window in full screen does not.
+    pub caption: bool,
     pub layered: bool,
     pub transparent: bool,
 }
@@ -260,6 +262,17 @@ impl WindowsWindow {
             && (!self.layered || !self.transparent)
             && self.pid != own_pid
             && !WINDOWS_SHELL_CLASSES.contains(&self.class.as_str())
+    }
+
+    /// The rectangle to hold against the monitors. Chromium, and every app
+    /// built on it, takes one pixel off the bottom of its full screen window
+    /// while another window on that monitor is active, so a window without a
+    /// title bar gets it back.
+    fn covering_rect(&self) -> Rect {
+        Rect {
+            bottom: self.rect.bottom + i64::from(!self.caption),
+            ..self.rect
+        }
     }
 }
 
@@ -287,7 +300,7 @@ pub fn windows_coverage(
         .map(|window| Candidate {
             application: window.application.clone(),
             pid: Some(window.pid),
-            rect: window.rect,
+            rect: window.covering_rect(),
             full_screen: false,
         })
         .collect();

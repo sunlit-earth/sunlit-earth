@@ -34,24 +34,24 @@ I built this application as an alternative to [DesktopEarth](https://web.archive
 - ❄️ Detailed surface textures based on NASA imagery that change with the seasons, including sea ice.
 - ⛅️ Recent satellite cloud imagery shows changing weather patterns.
 - 🌌 The Sun, Moon, planets, visible stars, and Milky Way are rendered at their astronomically correct positions.
+- 🌑 Solar eclipses: see the Moon's shadow move across the Earth, and jump to past and future eclipses.
 - 🖥 Wallpapers fit your monitor layout, with support for mirrored views or continuous panoramas.
 - ⚙️ Everything is adjustable: camera position, lighting, atmospheric effects, apparent size and brightness of celestial objects, etc.
 
 Planned features:
 
-- 🔧 More setup options.
-- 🌑 Eclipse rendering (see the moon's shadow moving over the surface of Earth).
 - 💾 Save and load your own profiles.
+- ✨ UI overhaul.
 
 ## Downloads
 
 > ⚠️ Sunlit Earth is in public beta. You might experience bugs or other things that don't work as they're supposed to. I've been dogfooding Sunlit Earth for months now and I'm confident it won't do something bad on your system, but you never know. If that's not your cup of tea, please hang on until there is a stable release.
 
-Download the [latest release](https://github.com/sunlit-earth/sunlit-earth/releases/latest) directly (portable binaries only; there is no installer yet):
+Download the [latest release](https://github.com/sunlit-earth/sunlit-earth/releases/latest) directly:
 
-- **Windows**: [sunlit-earth-0.5.0-windows-x86_64.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.5.0/sunlit-earth-0.5.0-windows-x86_64.zip)
-- **macOS**: [sunlit-earth-0.5.0-macos-aarch64-app.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.5.0/sunlit-earth-0.5.0-macos-aarch64-app.zip) (Apple silicon) or [sunlit-earth-0.5.0-macos-x86_64-app.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.5.0/sunlit-earth-0.5.0-macos-x86_64-app.zip) (Intel)
-- **Linux**: [sunlit-earth-0.5.0-linux-x86_64.tar.gz](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.5.0/sunlit-earth-0.5.0-linux-x86_64.tar.gz) (x86-64) or [sunlit-earth-0.5.0-linux-aarch64.tar.gz](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.5.0/sunlit-earth-0.5.0-linux-aarch64.tar.gz) (ARM64)
+- **Windows**: [sunlit-earth-0.6.0-windows-x86_64-setup.exe](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-windows-x86_64-setup.exe) (installer) or [sunlit-earth-0.6.0-windows-x86_64.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-windows-x86_64.zip) (portable release)
+- **macOS**: [sunlit-earth-0.6.0-macos-aarch64-app.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-macos-aarch64-app.zip) (Apple silicon) or [sunlit-earth-0.6.0-macos-x86_64-app.zip](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-macos-x86_64-app.zip) (Intel)
+- **Linux**: [sunlit-earth-0.6.0-linux-x86_64.tar.gz](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-linux-x86_64.tar.gz) (x86-64) or [sunlit-earth-0.6.0-linux-aarch64.tar.gz](https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.6.0/sunlit-earth-0.6.0-linux-aarch64.tar.gz) (ARM64)
 
 You can also install and update Sunlit Earth with one of these package managers:
 
@@ -71,7 +71,7 @@ You can also install and update Sunlit Earth with one of these package managers:
 
 What you should know about each platform:
 
-On **Windows**, unpack the zip file and launch `sunlit-earth.exe`. On the first start, Windows might show a blue "Windows protected your PC" dialog with only a "Don't run" button. Click "More info", and a "Run anyway" button appears.
+On **Windows**, run the installer; no admin rights needed. If you prefer the portable release, unpack the zip file and launch `sunlit-earth.exe`. On the first start, Windows might show a blue "Windows protected your PC" dialog with only a "Don't run" button. Click "More info", and a "Run anyway" button appears.
 
 On **macOS**, unzip the download and move `Sunlit Earth.app` to Applications. When you launch it, macOS says it could not verify that the app is free of malware, because the app is not notarized by Apple. To allow it, open System Settings, go to Privacy & Security, scroll down, click "Open Anyway" next to Sunlit Earth, and confirm with your password if asked. If you want to avoid all this hassle, install with Homebrew instead.
 
@@ -88,7 +88,7 @@ Sunlit Earth is controlled through the UI, and all components have tooltips. To 
 3. Click **Set as Wallpaper** to apply the scene as your desktop background.
 4. Enable **Auto-refresh wallpaper** if you want the wallpaper to keep updating in the background.
 5. Enable **Start on login** if you want Sunlit Earth to start automatically.
-6. You can close the window now, the app will minimize to tray. To terminate the app, right click on the tray icon and exit.
+6. You can close the window now, the app will minimize to tray. To terminate the app, right click on the tray icon and choose Quit.
 
 The desktop shows a still image between updates. The preview lets you compose the next scene; click Set as Wallpaper when you want to apply your changes immediately.
 
@@ -100,17 +100,25 @@ The default globe texture resolution is 8192 pixels around the equator. Under Ad
 
 ### Adjust the view
 
-Use the camera panel in the top right corner to familiarize yourself with the controls; there are tooltips for everything. The camera can be fully controlled with the mouse or with keyboard shortcuts. Press F1 to see every mouse gesture and keyboard shortcut.
+Use the camera panel in the top right corner to familiarize yourself with the controls; there are tooltips for everything. The camera can be fully controlled with the mouse or with keyboard shortcuts. Press F1 to see every mouse action and keyboard shortcut.
 
 You can switch between live time and whatever point in time you want with the time bar at the bottom. Use the play button to advance the time of day or the days of the year, forwards or backwards.
 
 Presets only provide starting views. Open **Advanced** for adjustments to clouds, celestial objects, atmosphere, lighting, colors, and more.
 
+### Export an image
+
+Choose **File → Export Image…** (Ctrl+E) to save the current view as a PNG or JPEG in the size you want.
+
+### Check for updates
+
+Sunlit Earth checks once a day whether a new version is available and tells you how to update. It does not download or install anything by itself. You can also check at any time with **Help → Check for Updates…**.
+
 ### Save or restore settings
 
-**Set as Wallpaper** saves the current settings. Changes to automatic refresh and the display plan also save settings. Reset reloads the last saved configuration; Load Defaults restores the app's default values in the window. Under Advanced, a ↺ button next to a slider or group restores just its defaults. Click Set as Wallpaper to save and apply the restored view.
+**Set as Wallpaper** saves the current settings. Changes to automatic refresh and the display plan also save settings. Revert to Saved reloads the last saved configuration; Load Defaults restores the app's default values in the window. Under Advanced, a ↺ button next to a slider or group restores just its defaults. Click Set as Wallpaper to save and apply the restored view.
 
-Configuration, caches, and generated wallpapers live under these directories:
+Configuration, caches, and generated wallpapers are stored in these directories:
 
 - Linux: `~/.local/share/SunlitEarth`
 - Windows: `%LOCALAPPDATA%\SunlitEarth`
@@ -118,23 +126,13 @@ Configuration, caches, and generated wallpapers live under these directories:
 
 The settings file is `config.toml`. Back it up if you want to keep a configuration before experimenting. The `tile_cache` folder holds the surface textures prepared on first launch.
 
-### Export an image
-
-To render a PNG without opening the settings window, open a terminal and run:
-
-```bash
-sunlit-earth render --output earth.png --width 3840 --height 2160
-```
-
-This uses your last saved configuration. On Windows, use `sunlit-earth.exe`; on Linux or Mac, use `./sunlit-earth` when running from its folder. Run `sunlit-earth --help` or `sunlit-earth render --help` for available options. The rendered image shows the same scene as in the preview, saved at the resolution you've specified. You're not restricted to your screen size here, rendering at a much higher resolution is supported.
-
 ## Troubleshooting
 
 - The globe is a grid instead of an Earth image: Check that the complete archive was extracted and the `textures/` folder is next to the sunlit-earth binary.
 - Rendering is slow or memory use is high: Lower texture resolution under Advanced → Rendering. If you have a GPU, make sure your graphics driver is up to date.
 - Rendering fails on the GPU: Try launching with `--software-rendering`.
 - Clouds are missing or outdated: Check that Show clouds is on under Advanced → Clouds, and check connectivity. Existing cached imagery may remain visible until a fresh download succeeds.
-- The wallpaper does not update automatically: Enable Auto-refresh wallpaper and keep the app running. Check the status line for errors or unsupported desktop features.
+- The wallpaper does not update automatically: Enable Auto-refresh wallpaper and keep the app running. Updates wait while another application is in full screen mode. Check the status line for errors or unsupported desktop features.
 - There is no tray icon: Tray support depends on the desktop session. Launch with `--mode window` to use the app without a tray.
 - The wrong screen or layout is used: Check the Displays mode and anchor. Run `sunlit-earth displays` to inspect the detected layout without changing the wallpaper.
 

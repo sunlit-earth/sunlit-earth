@@ -17,11 +17,13 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::renderer::SlotLayout;
 
 use crate::groups::{SURFACE_RESOLUTION, surface};
-use crate::harness::{Harness, TIMEOUT, gpu, has_lit_pixels, test_params};
+use crate::harness::{Harness, TIMEOUT, has_lit_pixels, test_params, try_start_engine};
 use crate::memory::expected_widths;
+use crate::packs::ensure_year;
 use crate::sinks::screen;
 use crate::test_support::ScratchDir;
 use crate::tiles::settled;
+use crate::turns::{gpu, shared_gpu};
 
 /// A panorama file for the cases that have an engine of their own.
 ///
@@ -107,7 +109,7 @@ pub(crate) fn blend_params() -> SceneParams {
 /// (the reset and load-defaults callbacks both do) costs nothing.
 #[test]
 fn a_switch_to_the_current_resolution_does_nothing() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     settled(harness, "the tiles", |r| r.drag.is_none());
@@ -124,7 +126,7 @@ fn a_switch_to_the_current_resolution_does_nothing() {
 /// purged, and what the last allows, no tile at all, is what is in force.
 #[test]
 fn switches_in_quick_succession_end_on_the_last_one() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     let before = settled(harness, "the widest setting's tiles", |r| {
@@ -220,7 +222,7 @@ fn a_mailbox_that_does_not_match_the_slot_count_is_refused() {
     // Two file-backed paths need five slots: the grid, both of them, the
     // clouds and their background.
     config.mailbox = Some(TextureMailbox::new(3));
-    let Err(error) = sunlit_core::engine::start(config) else {
+    let Err(error) = try_start_engine(config) else {
         panic!("a mailbox with the wrong slot count must not produce a handle");
     };
     assert!(
@@ -308,7 +310,7 @@ fn the_engine_removes_the_retired_downscales_at_startup() {
 /// fallback and then the same wallpaper again.
 #[test]
 fn a_wallpaper_update_during_a_reload_waits_for_the_textures() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = surface(&gpu);
     group
         .sink
@@ -399,20 +401,14 @@ fn real_cube() -> Result<CubeTextures, String> {
 
 /// The repository's cube faces and a cache that outlives the run with every
 /// pack of the year built from them, once for every case that reads it, or
-/// why there are none: a few minutes the first time, and a positional read of
-/// each index after it. A case takes the GPU before it reads this, so the
-/// build, which holds every core for those minutes on a cold cache, is
-/// serialized against the engine cases and their one minute waits like any
-/// other case; taken again inside, the lock would never be had.
+/// why there are none: about a minute the first time, and a positional read of
+/// each index after it. A case takes its turn before it reads this, so the
+/// build counts against the seats like the work of any other case.
 static REAL_PACKS: LazyLock<Result<(CubeTextures, PathBuf), String>> = LazyLock::new(|| {
     let cube = real_cube()?;
     let cache = crate::test_support::scratch_root().join("engine_resolution_memory_cache");
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     sunlit_core::assets::texture_loader::register_jxl_hook();
-    for kind in PackKind::all() {
-        tiles::ensure_pack(&cache, kind, &cube, &tiles::GEOMETRY, &cancel)
-            .unwrap_or_else(|e| panic!("build the {kind:?} pack: {e:?}"));
-    }
+    ensure_year(&cache, &cube, &tiles::GEOMETRY);
     Ok((cube, cache))
 });
 
@@ -680,12 +676,11 @@ fn the_real_packs_carry_the_default_ocean_colors() {
 /// Process memory is not what this asserts on: WARP keeps the pages of a
 /// destroyed texture for the next one, and five rounds of making 455 layers
 /// resident and purging them leave the private bytes within 10 MiB of where
-/// they started (`docs/testing.md`). The figure is printed for the record.
+/// they started (`docs/testing.md`).
 ///
 /// An engine of its own, over a cache that outlives the run: every pack of the
-/// year is built before the engine starts, which takes a few minutes the first
-/// time and a positional read of each index after it, so no build runs in the
-/// background while the engine sits idle between the two reports.
+/// year is built before the engine starts, so no build runs in the background
+/// while the engine sits idle between the two reports.
 #[test]
 fn lowering_the_resolution_releases_the_tile_array() {
     const WIDE: u32 = 8192;
@@ -719,7 +714,6 @@ fn lowering_the_resolution_releases_the_tile_array() {
     harness.export(3840, 2160);
     let loaded = settled(&harness, "at 8192", |r| !r.resident.is_empty());
     let wide = harness.engine.memory_report().expect("a report");
-    let wide_private = sunlit_core::memory::snapshot().map(|s| s.private_bytes);
     println!(
         "at {WIDE}, {} tiles resident:\n{wide}",
         loaded.resident.len()
@@ -734,15 +728,7 @@ fn lowering_the_resolution_releases_the_tile_array() {
     let rgba = harness.export(256, 128);
     assert!(has_lit_pixels(&rgba), "the floors should render");
     let narrow = harness.engine.memory_report().expect("a report");
-    let narrow_private = sunlit_core::memory::snapshot().map(|s| s.private_bytes);
     println!("at {NARROW}:\n{narrow}");
-    if let (Some(wide), Some(narrow)) = (wide_private, narrow_private) {
-        println!(
-            "private bytes: {:.1} MiB at {WIDE}, {:.1} MiB at {NARROW}",
-            mib(wide),
-            mib(narrow)
-        );
-    }
 
     let array: u64 = wide
         .expected

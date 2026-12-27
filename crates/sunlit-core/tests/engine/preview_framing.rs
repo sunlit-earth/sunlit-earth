@@ -10,8 +10,9 @@ use sunlit_core::engine::{DISPLAY_SETTLE, EngineCommand};
 use sunlit_core::params::SceneParams;
 
 use crate::display_change::CHANGE_TIMEOUT;
-use crate::harness::{Framed, Harness, gpu, test_params};
+use crate::harness::{Framed, Harness, test_params};
 use crate::sinks::{RecordingSink, screen};
+use crate::turns::gpu;
 
 /// An engine with its own preview size, the monitors it starts knowing, and
 /// a sink and a clock to move them with.

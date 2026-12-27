@@ -71,6 +71,10 @@ pub enum EngineCommand {
     ReportTiles {
         reply: Sender<Option<Box<super::TileReport>>>,
     },
+    /// Answer once the tick after this command is over. A report answers from
+    /// the middle of the queue instead, before the commands taken with it have
+    /// been acted on.
+    FinishTick { reply: Sender<()> },
     /// Turn the unattended wallpaper refresh on or off.
     SetAutoRefresh { enabled: bool, interval: Duration },
     /// Make the wallpaper as if the auto-refresh fell due now, so it waits

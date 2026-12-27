@@ -12,10 +12,12 @@
 //! case does differ in reaches that engine as a command. What cannot be a
 //! command is what a group is: the texture files behind the slots, the cloud
 //! source, the sink and the clock are all read once at startup, and a case that
-//! needs its own reads a `harness_of_its_own`.
+//! needs its own starts an engine of its own.
 //!
-//! Every case takes `gpu()` first and holds it to the end, so exactly one
-//! engine is rendering at any moment. The shared engines stay alive between
+//! Every case takes a turn first and holds it to the end: `gpu()` when it
+//! starts an engine, `shared_gpu()` when it works on a group's. A turn has one
+//! of a few seats, so that many cases run side by side, and the group's lock,
+//! so that no two work on one engine. The shared engines stay alive between
 //! cases, which is the point of them; `Harness::reset` is what puts one back
 //! the way its group expects to find it.
 
@@ -40,6 +42,7 @@ mod memory;
 mod months;
 mod moon;
 mod ocean;
+mod packs;
 mod panorama;
 mod preview_framing;
 mod readiness;
@@ -49,3 +52,4 @@ mod sun;
 mod sun_fixed;
 mod textures;
 mod tiles;
+mod turns;

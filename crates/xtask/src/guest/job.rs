@@ -215,7 +215,7 @@ pub fn wait_for_session(
                 timeout.as_secs_f64()
             ));
         }
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(POLL_INTERVAL.min(timeout.saturating_sub(start.elapsed())));
     }
 }
 

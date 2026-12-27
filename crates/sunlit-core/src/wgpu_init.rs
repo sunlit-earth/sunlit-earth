@@ -21,6 +21,7 @@ use tracing::{info, warn};
 static INSTANCE: OnceLock<wgpu::Instance> = OnceLock::new();
 
 static WITHOUT_VALIDATION: AtomicBool = AtomicBool::new(false);
+static WITHOUT_LABELS: AtomicBool = AtomicBool::new(false);
 
 /// Create the instance without the backend validation a debug build turns on.
 ///
@@ -37,12 +38,35 @@ pub fn without_validation() {
     WITHOUT_VALIDATION.store(true, Ordering::Relaxed);
 }
 
-fn instance_flags(base: wgpu::InstanceFlags, without_validation: bool) -> wgpu::InstanceFlags {
+/// Create the instance without the debug labels a debug build passes on to the
+/// driver.
+///
+/// For a process that opens and drops devices while others draw. Vulkan loaders
+/// before 1.3.231 or so, Ubuntu 22.04's among them, look a label's device up in
+/// a list they do not lock, and read a device that is gone. `WGPU_DEBUG=1`
+/// turns the labels back on. Only a call before the first `instance()` has any
+/// effect.
+pub fn without_labels() {
+    debug_assert!(
+        INSTANCE.get().is_none(),
+        "the wgpu instance already exists, so its flags are settled"
+    );
+    WITHOUT_LABELS.store(true, Ordering::Relaxed);
+}
+
+fn instance_flags(
+    base: wgpu::InstanceFlags,
+    without_validation: bool,
+    without_labels: bool,
+) -> wgpu::InstanceFlags {
+    let mut flags = base;
     if without_validation {
-        base - (wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION)
-    } else {
-        base
+        flags -= wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION;
     }
+    if without_labels {
+        flags -= wgpu::InstanceFlags::DEBUG;
+    }
+    flags
 }
 
 /// FXC on Direct3D 12 whatever the machine has. wgpu's default picks DXC
@@ -76,6 +100,7 @@ pub fn instance() -> &'static wgpu::Instance {
             flags: instance_flags(
                 wgpu::InstanceFlags::default(),
                 WITHOUT_VALIDATION.load(Ordering::Relaxed),
+                WITHOUT_LABELS.load(Ordering::Relaxed),
             )
             .with_env(),
             backend_options: backend_options(),
@@ -265,7 +290,7 @@ mod tests {
     #[test]
     fn without_validation_drops_only_the_validation_flags() {
         let base = wgpu::InstanceFlags::debugging();
-        let flags = instance_flags(base, true);
+        let flags = instance_flags(base, true, false);
 
         assert!(!flags.intersects(
             wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION
@@ -274,7 +299,16 @@ mod tests {
             flags | wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION,
             base | wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION
         );
-        assert_eq!(instance_flags(base, false), base);
+        assert_eq!(instance_flags(base, false, false), base);
+    }
+
+    #[test]
+    fn without_labels_drops_only_the_debug_flag() {
+        let base = wgpu::InstanceFlags::debugging();
+        let flags = instance_flags(base, false, true);
+
+        assert!(!flags.contains(wgpu::InstanceFlags::DEBUG));
+        assert_eq!(flags | wgpu::InstanceFlags::DEBUG, base);
     }
 
     #[test]

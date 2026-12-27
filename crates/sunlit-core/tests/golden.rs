@@ -39,6 +39,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use rayon::prelude::*;
 use sunlit_core::assets::cube_layout::CubeTextures;
 use sunlit_core::assets::tiles::{self, Geometry, PackKind};
 use sunlit_core::color::Rgb8;
@@ -144,7 +145,8 @@ static ENGINE: LazyLock<Mutex<EngineHandle>> = LazyLock::new(|| {
     // month draws that month's floor and waits for its tiles. A pack still
     // being built would leave the floor drawn before in its place.
     let cancel = AtomicBool::new(false);
-    for kind in PackKind::all() {
+    let kinds: Vec<PackKind> = PackKind::all().collect();
+    kinds.par_iter().for_each(|&kind| {
         tiles::ensure_pack(
             &tmp.join("golden-cache"),
             kind,
@@ -167,7 +169,7 @@ static ENGINE: LazyLock<Mutex<EngineHandle>> = LazyLock::new(|| {
                 "the {kind:?} pack's ocean color is not the one `base_params` draws it at"
             );
         }
-    }
+    });
     assert!(
         config.takes_cube(),
         "the golden engine draws its surface from the Earth fixture's cube"

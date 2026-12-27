@@ -13,9 +13,10 @@ use sunlit_core::scene::camera::{CameraParams, longitude_of, zoom_to_distance};
 use sunlit_core::scene::sky;
 
 use crate::groups::plain;
-use crate::harness::{gpu, test_params};
+use crate::harness::test_params;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start, tile_report};
+use crate::turns::{gpu, shared_gpu};
 
 /// How long a preview `height` pixels tall takes to move one pixel as the
 /// Earth turns beneath `params`' camera, by the geometry: the point beneath
@@ -37,7 +38,7 @@ fn live(mut params: SceneParams) -> SceneParams {
 
 #[test]
 fn a_shown_sun_fixed_preview_is_redrawn_once_a_pixel_of_the_turn() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let earth = live(SceneParams {
         camera: CameraParams {

@@ -16,11 +16,12 @@ use sunlit_core::scene::scene_time::SceneTime;
 use sunlit_core::scene::sky;
 
 use crate::groups::{Plain, plain};
-use crate::harness::{Harness, TIMEOUT, gpu, test_params};
+use crate::harness::{Harness, TIMEOUT, test_params};
 use crate::months::assert_month;
-use crate::readiness::build_every_pack;
+use crate::packs::build_every_pack;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start, tile_report};
+use crate::turns::{gpu, shared_gpu};
 
 /// The next preview frame's instant, and every excursion state announced on
 /// the way to it.
@@ -39,8 +40,7 @@ fn next_instant(group: &Plain) -> (time::OffsetDateTime, Vec<Option<ExcursionSta
 
 /// The excursion states announced until the engine has settled.
 fn announced(group: &Plain) -> Vec<Option<ExcursionState>> {
-    let _ = group.engine.memory_report();
-    let _ = group.engine.memory_report();
+    group.finish_a_tick();
     let mut states = Vec::new();
     while let Ok(event) = group.events.try_recv() {
         if let EngineEvent::Excursion(state) = event {
@@ -62,7 +62,7 @@ fn setting(params: &sunlit_core::params::SceneParams) -> time::OffsetDateTime {
 /// sky: the frame says so, and the Sun has turned 15 degrees about the axis.
 #[test]
 fn a_run_at_3600_times_moves_the_preview_an_hour_a_second() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let params = test_params();
     group.settle_at(&params);
@@ -102,7 +102,7 @@ fn a_run_at_3600_times_moves_the_preview_an_hour_a_second() {
 /// pixel.
 #[test]
 fn a_wallpaper_during_a_run_is_drawn_at_the_time_setting() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let params = test_params();
     group.settle_at(&params);
@@ -142,7 +142,7 @@ fn a_wallpaper_during_a_run_is_drawn_at_the_time_setting() {
 /// setting, as every camera drag does, leaves it alone.
 #[test]
 fn only_a_changed_setting_ends_the_excursion() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let params = test_params();
     group.settle_at(&params);
@@ -184,7 +184,7 @@ fn only_a_changed_setting_ends_the_excursion() {
 /// the instant it paused at, however long the clock ran meanwhile.
 #[test]
 fn hiding_the_preview_pauses_the_excursion() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let params = test_params();
     group.settle_at(&params);

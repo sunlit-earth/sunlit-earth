@@ -22,10 +22,11 @@ use sunlit_core::scene::camera::CameraParams;
 use sunlit_core::scene::scene_time::SceneTime;
 
 use crate::groups::FRAME;
-use crate::harness::{Harness, TIMEOUT, gpu, has_lit_pixels, on_day, test_params};
+use crate::harness::{Harness, TIMEOUT, has_lit_pixels, on_day, start_engine, test_params};
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::settled;
+use crate::turns::gpu;
 
 /// A textures directory holding the fixture bake, and a cache directory for
 /// the packs cut from it.
@@ -214,6 +215,8 @@ fn a_publish_at_startup_waits_for_the_first_frame_packs() {
         fixture.configure(config);
         config.wallpaper = sink_for_config;
         config.params = blend_on(MARCH_10);
+        // Standing still, so the publish cannot run out its wait for the tiles.
+        config.clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
     });
     harness.engine.send(EngineCommand::RenderWallpaperNow);
 
@@ -568,7 +571,7 @@ fn an_engine_stops_promptly_while_its_packs_build() {
     let mut config = EngineConfig::headless(FRAME);
     fixture.configure(&mut config);
     config.params = blend_on(MARCH_10);
-    let engine = sunlit_core::engine::start(config).expect("an engine");
+    let engine = start_engine(config);
 
     let (done_tx, done_rx) = crossbeam_channel::bounded(1);
     std::thread::spawn(move || {

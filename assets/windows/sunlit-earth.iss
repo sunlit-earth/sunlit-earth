@@ -58,8 +58,8 @@ SolidCompression=yes
 
 [Messages]
 WizardSelectTasks=Install {#AppName} {#AppVersion}
-SelectTasksDesc=Choose where you want to find the app.
-SelectTasksLabel2={#AppName} will be installed for your user account only. No administrator rights are needed.
+SelectTasksLabel2=
+SelectTasksDesc={#AppName} will be installed for your user account only. No administrator rights are needed.
 
 [Tasks]
 Name: "startmenuicon"; Description: "Create a &Start menu entry"
@@ -93,6 +93,7 @@ var
   DeleteData: Boolean;
   Shipped: TStringList;
   EarlierTasks: String;
+  ContentTop: Integer;
 
 function FindWindowEx(Parent, After: HWND; ClassName: String; Title: HWND): HWND;
   external 'FindWindowExW@user32.dll stdcall';
@@ -117,21 +118,35 @@ begin
   Result := True;
 end;
 
-{ The last page stretches its picture over a tall area, and the icon is square. }
+{ The first page has its only sentence below the title, so the choices take the
+  place of the label above them. The last page stretches its picture over a tall
+  area, and the icon is square. }
 procedure InitializeWizard;
 var
-  Side: Integer;
+  Side, Gap: Integer;
 begin
+  with WizardForm do begin
+    Gap := TasksList.Top - SelectTasksLabel.Top;
+    SelectTasksLabel.Visible := False;
+    TasksList.SetBounds(TasksList.Left, TasksList.Top - Gap, TasksList.Width, TasksList.Height + Gap);
+    PageDescriptionLabel.Top := PageDescriptionLabel.Top + ScaleY(7);
+    ContentTop := InnerNotebook.Top;
+  end;
   with WizardForm.WizardBitmapImage2 do begin
     Side := Width * 3 div 4;
     SetBounds(Left + (Width - Side) div 2, Top + (Height - Side) div 2, Side, Side);
   end;
 end;
 
+{ The choices start right below the header; other pages keep Setup's distance. }
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if CurPageID = wpSelectTasks then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  with WizardForm do
+    if CurPageID = wpSelectTasks then begin
+      NextButton.Caption := SetupMessage(msgButtonInstall);
+      InnerNotebook.Top := MainPanel.Top + MainPanel.Height;
+    end else
+      InnerNotebook.Top := ContentTop;
 end;
 
 { Only tray mode holds the mutex; the window exists in every mode. }

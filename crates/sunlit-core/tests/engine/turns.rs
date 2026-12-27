@@ -14,9 +14,10 @@ pub(crate) enum Group {
     Sky,
     Plain,
     Watching,
+    Covering,
 }
 
-const GROUPS: usize = Group::Watching as usize + 1;
+const GROUPS: usize = Group::Covering as usize + 1;
 
 static GROUP_LOCKS: [Mutex<()>; GROUPS] = [const { Mutex::new(()) }; GROUPS];
 

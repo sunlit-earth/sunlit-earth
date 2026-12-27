@@ -6747,6 +6747,48 @@ fn test_the_tray_auto_refresh_check_follows_the_window() {
     );
 }
 
+/// The badge after "Auto-refresh wallpaper" and its hover text say that the
+/// refresh is waiting and for what, only while the auto-refresh is on.
+#[test]
+fn test_a_paused_auto_refresh_shows_a_badge_and_says_why() {
+    use i_slint_backend_testing::ElementRoot as _;
+
+    let window = create_window();
+    let badges = |window: &MainWindow| labelled(window, "Paused").len();
+    window.set_auto_refresh_enabled(true);
+    assert_eq!(badges(&window), 0, "nothing holds the refresh");
+
+    window.set_auto_refresh_pause_reason("player is in full screen".into());
+    assert!(badges(&window) > 0, "a held refresh shows the badge");
+    let checkbox = labelled(&window, "Auto-refresh wallpaper")
+        .into_iter()
+        .find(|element| element.accessible_checkable() == Some(true))
+        .expect("the auto-refresh check box");
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: point_in(&checkbox, 0.5, 0.5),
+        });
+    for _ in 0..40 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+    let says_why = window
+        .root_element()
+        .query_descendants()
+        .find_all()
+        .iter()
+        .filter_map(ElementHandle::accessible_label)
+        .any(|label| label.contains("player is in full screen"));
+    assert!(says_why, "the hover text names what holds the refresh");
+
+    window.set_auto_refresh_enabled(false);
+    assert_eq!(badges(&window), 0, "a refresh that is off is not paused");
+
+    window.set_auto_refresh_enabled(true);
+    window.set_auto_refresh_pause_reason("".into());
+    assert_eq!(badges(&window), 0, "the hold ended");
+}
+
 /// "Start on login" in the tray follows each read of the entry and is
 /// disabled where the session has no autostart.
 #[test]

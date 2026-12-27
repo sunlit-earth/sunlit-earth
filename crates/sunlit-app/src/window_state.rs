@@ -21,6 +21,8 @@ use std::time::Duration;
 use slint::ComponentHandle;
 use tracing::warn;
 
+use sunlit_core::engine::EngineCommand;
+
 use crate::MainWindow;
 use crate::engine_client::EngineLink;
 
@@ -52,6 +54,23 @@ fn notify_visibility(shown: bool) {
         for listener in listeners.borrow().iter() {
             listener(shown);
         }
+    });
+}
+
+/// Keep the "Paused" badge current while the window is shown, and check at
+/// once whenever it gets the focus. [`hidden`] stops it.
+///
+/// :param window: the main window
+/// :param engine: the engine that asks what covers the desktop
+fn watch_cover(window: &MainWindow, engine: &EngineLink) {
+    use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+    engine.send(EngineCommand::WatchCover(true));
+    let engine = engine.clone();
+    window.window().on_winit_window_event(move |_, event| {
+        if matches!(event, WindowEvent::Focused(true)) {
+            engine.send(EngineCommand::WatchCover(true));
+        }
+        EventResult::Propagate
     });
 }
 
@@ -171,8 +190,10 @@ fn others_visible() -> Vec<bool> {
     OTHER_WINDOWS.with(|windows| windows.borrow().iter().map(|visible| visible()).collect())
 }
 
-/// Remember the main window, which [`other_window_closed`] asks about.
-pub fn register_main_window(window: &MainWindow) {
+/// Remember the main window, which [`other_window_closed`] asks about, and
+/// follow its focus for the "Paused" badge.
+pub fn register_main_window(window: &MainWindow, engine: &EngineLink) {
+    watch_cover(window, engine);
     MAIN_WINDOW.with(|slot| *slot.borrow_mut() = Some(window.as_weak()));
 }
 

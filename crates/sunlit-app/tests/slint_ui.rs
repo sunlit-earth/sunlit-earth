@@ -9097,3 +9097,31 @@ fn test_the_panels_buttons_stay_put_between_kinds_of_eclipse() {
 /// A window whose preview is too short for both the camera panel and the
 /// eclipse panel with its phases.
 const PANEL_COMPACT_WINDOW: (f32, f32) = (1200.0, 640.0);
+/// With the panel open, a bar control's hint stands right above the bar and
+/// the panel's own hints beside the panel, level with their button.
+#[test]
+fn test_hints_stay_by_their_controls_with_the_eclipse_panel_open() {
+    let (window, _sent, _peak) = in_eclipse_mode(time::macros::datetime!(2024-04-08 12:00 UTC));
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(1600.0, 1000.0));
+    open_the_bar(&window);
+    let panel = edges(&the_element(&window, "MainWindow::eclipse-panel"));
+    let bar = edges(&the_element(&window, "MainWindow::time-bar"));
+
+    let hint = edges(&hint_over(&window, &the_labeled(&window, "Eclipse mode")));
+    approx::assert_relative_eq!(hint[3], bar[1] - 8.0, epsilon = 0.5);
+
+    for label in ["Previous solar eclipse", "Next solar eclipse"] {
+        let button = the_labeled(&window, label);
+        let hint = edges(&hint_over(&window, &button));
+        let button = edges(&button);
+        assert!(hint[2] <= panel[0], "{label}: the hint covers the panel");
+        assert!(
+            hint[1] < button[3] && hint[3] > button[1],
+            "{label}: the hint {hint:?} is not level with {button:?}"
+        );
+        assert!(hint[3] <= bar[1], "{label}: the hint covers the bar");
+    }
+}
+

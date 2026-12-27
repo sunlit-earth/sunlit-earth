@@ -204,7 +204,7 @@ export component EclipsePanel inherits Rectangle {
     // whether it has to be compact. It depends on the preview's size alone.
     out property <length> full-height: 2 * 10px + 22px + 16px + 6px + root.phase-rows * 20px + 4px + 16px + 4px + 16px + 8px + 28px;
     out property <string> hovered-hint: previous.hovered ? "eclipse-previous" : next.hovered ? "eclipse-next" : "";
-    out property <length> hovered-x: steps.x + (previous.hovered ? previous.x + previous.width / 2 : next.x + next.width / 2);
+    out property <length> hovered-y: steps.absolute-position.y - root.absolute-position.y + steps.height / 2;
     out property <bool> hovered: touch.has-hover || self.hovered-hint != "" || root.hovered-row >= 0;
 
     callback previous();

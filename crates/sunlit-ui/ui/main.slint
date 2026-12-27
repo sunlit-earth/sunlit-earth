@@ -3111,7 +3111,8 @@ export component MainWindow inherits Window {
             : time-bar.hovered-hint;
         property <string> panel-hint: eclipse-panel.visible ? eclipse-panel.hovered-hint : "";
         property <bool> hint-under-pill: !root.overlays-hidden && exit-pill.hovered;
-        property <bool> hint-over-bar: !root.overlays-hidden && !self.hint-under-pill && camera-panel.hovered-hint == "" && (time-bar.hovered-hint != "" || image-container.panel-hint != "");
+        property <bool> hint-over-bar: !root.overlays-hidden && !self.hint-under-pill && camera-panel.hovered-hint == "" && image-container.panel-hint == "" && time-bar.hovered-hint != "";
+        property <bool> hint-beside-panel: !root.overlays-hidden && !self.hint-under-pill && camera-panel.hovered-hint == "" && image-container.panel-hint != "";
         property <string> shown-hint;
         property <duration> hint-since;
         changed hint-id => {
@@ -3297,12 +3298,16 @@ export component MainWindow inherits Window {
                 content: OverlayHints.content(image-container.shown-hint);
                 width: min(250px, image-container.width - 12px);
                 x: image-container.hint-over-bar
-                    ? clamp((image-container.panel-hint != "" ? eclipse-panel.x + eclipse-panel.hovered-x : time-bar.x + time-bar.hovered-x) - self.width / 2, 6px, parent.width - self.width - 6px)
+                    ? clamp(time-bar.x + time-bar.hovered-x - self.width / 2, 6px, parent.width - self.width - 6px)
+                    : image-container.hint-beside-panel
+                    ? max(6px, eclipse-panel.x - self.width - 8px)
                     : image-container.hint-under-pill
                     ? clamp(exit-pill.x + (exit-pill.width - self.width) / 2, 6px, parent.width - self.width - 6px)
                     : max(6px, camera-panel.x - self.width - 12px);
                 y: image-container.hint-over-bar
-                    ? max(6px, (eclipse-panel.visible ? eclipse-panel.y : time-bar.y) - self.height - 8px)
+                    ? max(6px, time-bar.y - self.height - 8px)
+                    : image-container.hint-beside-panel
+                    ? clamp(eclipse-panel.y + eclipse-panel.hovered-y - self.height / 2, 6px, time-bar.y - self.height - 8px)
                     : image-container.hint-under-pill
                     ? exit-pill.y + exit-pill.height + 8px
                     : clamp(root.overlays-hidden ? show-button.y : camera-panel.y + camera-panel.hovered-y - self.height / 2, 6px, parent.height - self.height - 6px);

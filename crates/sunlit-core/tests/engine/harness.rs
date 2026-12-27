@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::Once;
 use std::sync::PoisonError;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
@@ -22,10 +23,15 @@ use sunlit_core::scene::scene_time::SceneTime;
 ///
 /// Two threads asking wgpu for an adapter at once make the GL backend fail on
 /// Linux. The start returns once the device is made, so the engines run side by
-/// side from there on.
+/// side from there on, without debug labels on Linux, where an engine that
+/// stops could otherwise crash one that draws (`wgpu_init::without_labels`).
 pub(crate) fn start_engine(config: EngineConfig) -> EngineHandle {
     static STARTING: Mutex<()> = Mutex::new(());
+    static LABELS: Once = Once::new();
     let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if cfg!(target_os = "linux") {
+        LABELS.call_once(sunlit_core::wgpu_init::without_labels);
+    }
     sunlit_core::engine::start(config).expect("the harness needs a working adapter")
 }
 

@@ -30,11 +30,9 @@ static FREE_SEATS: LazyLock<Mutex<usize>> = LazyLock::new(|| Mutex::new(seats())
 static SEAT_FREED: Condvar = Condvar::new();
 
 /// What `SUNLIT_EARTH_TEST_ENGINES` says, and without it half the machine's
-/// threads on Windows, since a case keeps its engine's thread, its pack builds
-/// and on a software adapter the rasterizer busy, and one anywhere else.
-///
-/// On lavapipe engines side by side have crashed the process, and on Metal
-/// nobody has tried; `docs/testing.md` has the runs.
+/// threads, since a case keeps its engine's thread, its pack builds and on a
+/// software adapter the rasterizer busy. One on macOS, where nobody has tried
+/// more.
 fn seats() -> usize {
     if let Some(asked) = sunlit_core::env_override("SUNLIT_EARTH_TEST_ENGINES") {
         return asked
@@ -43,7 +41,7 @@ fn seats() -> usize {
             .filter(|&seats| seats > 0)
             .unwrap_or_else(|| panic!("SUNLIT_EARTH_TEST_ENGINES={asked} is not a count"));
     }
-    if !cfg!(windows) {
+    if cfg!(target_os = "macos") {
         return 1;
     }
     let threads = std::thread::available_parallelism().map_or(1, usize::from);

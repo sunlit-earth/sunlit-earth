@@ -616,7 +616,7 @@ mod tests {
             assert_eq!(key(kind).as_deref(), Some("windows-x86_64"));
         }
 
-        let installed = key(InstallKind::Installer);
+        let wanted = key(InstallKind::Installer);
         let setup = URL.replace("a.zip", "a-setup.exe");
         let archive = ("windows-x86_64", Some(URL), Some(35_800_000));
         let installer = (
@@ -628,11 +628,11 @@ mod tests {
             releases: vec![release("0.7.0", assets)],
         };
         assert_eq!(
-            download(&offer(&[archive, installer]), installed.as_deref(), "page"),
+            download(&offer(&[archive, installer]), wanted.as_deref(), "page"),
             ("Download 0.7.0 (28.0 MB)".to_owned(), setup.clone())
         );
         assert_eq!(
-            download(&offer(&[archive]), installed.as_deref(), "page"),
+            download(&offer(&[archive]), wanted.as_deref(), "page"),
             ("Open Download Page".to_owned(), "page".to_owned())
         );
     }

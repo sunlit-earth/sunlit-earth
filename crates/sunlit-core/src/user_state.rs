@@ -29,7 +29,7 @@ const ENV_CACHE_DIR: &str = "SUNLIT_EARTH_CACHE_DIR";
 const ENV_METRICS_DIR: &str = "SUNLIT_EARTH_METRICS_DIR";
 
 /// The data folder's name under the platform's local data directory.
-const APP_FOLDER: &str = "SunlitEarth";
+pub const APP_FOLDER: &str = "SunlitEarth";
 /// The config file's name in the data folder.
 const CONFIG_FILE_NAME: &str = "config.toml";
 

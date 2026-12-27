@@ -27,6 +27,10 @@ pub const WM_QUERYENDSESSION: u32 = 0x0011;
 /// `WM_ENDSESSION`: it is ending, or it was cancelled.
 pub const WM_ENDSESSION: u32 = 0x0016;
 
+/// The class of the listening window, which the Windows uninstaller finds the
+/// app by.
+pub const CLASS_NAME: &str = "SunlitEarthSessionEnd";
+
 /// How long the ordinary teardown gets before the process ends the blunt way.
 ///
 /// Windows kills an application that has not exited within its own timeout,
@@ -74,10 +78,7 @@ mod platform {
         RegisterClassW, WNDCLASSW, WS_OVERLAPPED,
     };
 
-    use super::{Action, classify};
-
-    /// The window class this module registers.
-    pub const CLASS_NAME: &str = "SunlitEarthSessionEnd";
+    use super::{Action, CLASS_NAME, classify};
 
     /// The installed listener.
     #[derive(Debug, Clone, Copy)]
@@ -296,7 +297,7 @@ pub fn classify_signal(signal: i32) -> Action {
 }
 
 #[cfg(windows)]
-pub use platform::{CLASS_NAME, Watcher, install};
+pub use platform::{Watcher, install};
 
 #[cfg(unix)]
 pub use unix::{Watcher, install};

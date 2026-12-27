@@ -104,7 +104,7 @@ pub fn run() -> ExitCode {
             let instance = if matches!(cli.mode, Mode::Tray) {
                 let mutex_name = match &cli.ipc_socket {
                     Some(name) => format!("sunlit-earth-{name}"),
-                    None => "sunlit-earth-app".to_string(),
+                    None => crate::tray::APP_INSTANCE.to_string(),
                 };
                 match crate::tray::acquire_single_instance(&mutex_name) {
                     crate::tray::InstanceCheck::AlreadyRunning => {

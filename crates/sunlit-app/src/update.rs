@@ -39,7 +39,7 @@ pub enum Showing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Install {
     pub help: UpdateHelp,
-    /// The archive this build is updated from, `None` for a platform with none.
+    /// The release file this build is updated from, `None` for a platform with none.
     pub asset_key: Option<String>,
 }
 
@@ -60,7 +60,10 @@ impl Install {
     pub fn of(kind: InstallKind, os: &str, arch: &str, bundled: bool) -> Self {
         Self {
             help: install::update_help(kind, os, bundled),
-            asset_key: asset_key(os, arch, bundled),
+            asset_key: asset_key(os, arch, bundled).map(|key| match kind {
+                InstallKind::Installer => format!("{key}-installer"),
+                _ => key,
+            }),
         }
     }
 }
@@ -87,7 +90,7 @@ fn megabytes(bytes: u64) -> String {
     format!("{}.{} MB", tenths / 10, tenths % 10)
 }
 
-/// The download button's label and the page it opens: the archive for this
+/// The download button's label and the page it opens: the release file for this
 /// build when the file has a usable one, the website's download section
 /// otherwise.
 pub fn download(offer: &Offer, key: Option<&str>, fallback: &str) -> (String, String) {
@@ -599,6 +602,38 @@ mod tests {
         assert_eq!(
             download(&offer, Some("windows-x86_64"), "x").0,
             "Download 0.7.0"
+        );
+    }
+
+    #[test]
+    fn an_installed_copy_is_offered_the_installer_and_never_the_archive() {
+        let key = |kind| Install::of(kind, "windows", "x86_64", false).asset_key;
+        assert_eq!(
+            key(InstallKind::Installer).as_deref(),
+            Some("windows-x86_64-installer")
+        );
+        for kind in [InstallKind::Archive, InstallKind::Scoop] {
+            assert_eq!(key(kind).as_deref(), Some("windows-x86_64"));
+        }
+
+        let wanted = key(InstallKind::Installer);
+        let setup = URL.replace("a.zip", "a-setup.exe");
+        let archive = ("windows-x86_64", Some(URL), Some(35_800_000));
+        let installer = (
+            "windows-x86_64-installer",
+            Some(setup.as_str()),
+            Some(28_000_000),
+        );
+        let offer = |assets: &[_]| Offer {
+            releases: vec![release("0.7.0", assets)],
+        };
+        assert_eq!(
+            download(&offer(&[archive, installer]), wanted.as_deref(), "page"),
+            ("Download 0.7.0 (28.0 MB)".to_owned(), setup.clone())
+        );
+        assert_eq!(
+            download(&offer(&[archive]), wanted.as_deref(), "page"),
+            ("Open Download Page".to_owned(), "page".to_owned())
         );
     }
 

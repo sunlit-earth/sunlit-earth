@@ -23,8 +23,8 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 
 use crate::commands::{
-    bake_icon, bake_licenses, bake_stars, build_image, bundle, dist, doctor, e2e, manifests, setup,
-    sweep, teardown, vm,
+    bake_icon, bake_licenses, bake_stars, build_image, bundle, dist, doctor, e2e, installer,
+    manifests, setup, sweep, teardown, vm,
 };
 use crate::host::facts;
 use crate::provider::desktop::{Desktop, SessionType};
@@ -92,6 +92,9 @@ enum Command {
     /// Assemble a release bundle around a binary that is already built, and
     /// write the archive its platform's users open without a tool.
     Bundle(bundle::Options),
+    /// Make the Windows installer from a release archive. Needs Windows and
+    /// Inno Setup 6.
+    Installer(installer::Options),
     /// Write the Scoop manifest, the Homebrew cask and the Homebrew formula for
     /// one release, from its archives.
     Manifests(manifests::Options),
@@ -317,6 +320,7 @@ fn main() -> ExitCode {
             },
         ),
         Command::Bundle(options) => bundle::run(&runner, &options),
+        Command::Installer(options) => installer::run(&runner, &options),
         Command::Manifests(options) => manifests::run(&options),
         Command::Bake { command } => match command {
             BakeCommand::Icon { review } => bake_icon::run(review),
@@ -512,6 +516,11 @@ mod tests {
                 "CLAUDE.md does not name {slug}: {usage}"
             );
         }
+    }
+
+    #[test]
+    fn the_docs_spell_out_every_flag_installer_takes() {
+        let _ = check_usage_lines("installer", 3, &["CLAUDE.md"]);
     }
 
     /// Every long flag of a subcommand appears on that subcommand's usage line

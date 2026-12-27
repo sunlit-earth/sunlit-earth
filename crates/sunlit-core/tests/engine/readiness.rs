@@ -757,9 +757,9 @@ fn a_publish_in_blend_mode_during_an_excursion_wants_the_settings_day_and_night(
 }
 
 /// The live clock crossing into the next month while a publish waits for its
-/// tiles asks for the new month's tiles at once, though no draw follows: the
-/// publish is what sees the change, and it returns without drawing while it
-/// waits. The wallpaper then goes out when they land, drawn from them, and is
+/// tiles asks for the new month's tiles, though nothing else draws: the
+/// publish is what sees the change, after its tick has drawn, and the draw it
+/// has the next tick make asks for them. The wallpaper then goes out when they land, drawn from them, and is
 /// not made again. The clock starts two seconds before January hands over to
 /// February, so February's tiles in view of the preview are read ahead as
 /// well; the screen's finer ones are not, and those are what it waits for.
@@ -788,14 +788,11 @@ fn a_live_month_change_during_a_tile_wait_asks_for_the_new_months_tiles() {
     ask_with_the_gate_shut(&rig, &before);
 
     rig.harness.advance(&rig.clock, Duration::from_secs(3));
-    rig.harness.settle();
-    let report = tile_report(&rig.harness);
-    assert!(
-        report.wanted[..report.in_view]
+    report_when(&rig.harness, "the screen wants February's tiles", |r| {
+        r.wanted[..r.in_view]
             .iter()
-            .any(|id| id.pack == PackKind::Day(1) && id.key.level == finest()),
-        "the screen's February tiles are not wanted after the crossing: {report:#?}"
-    );
+            .any(|id| id.pack == PackKind::Day(1) && id.key.level == finest())
+    });
     assert!(rig.sink.publications().is_empty());
 
     rig.gate.open();

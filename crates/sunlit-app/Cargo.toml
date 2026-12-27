@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 sunlit-core = { path = "../sunlit-core" }
 sunlit-ui = { path = "../sunlit-ui" }
-slint = { workspace = true, features = ["raw-window-handle-06"] }
+slint = { workspace = true, features = ["raw-window-handle-06", "unstable-winit-030"] }
 raw-window-handle.workspace = true
 clap.workspace = true
 time.workspace = true
@@ -21,7 +21,6 @@ log.workspace = true
 single-instance.workspace = true
 interprocess.workspace = true
 crossbeam-channel.workspace = true
-dirs.workspace = true
 rfd.workspace = true
 
 [target.'cfg(windows)'.dependencies]

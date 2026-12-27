@@ -41,6 +41,7 @@ pub fn autostart_dir(xdg_config_home: Option<&str>, home: Option<&Path>) -> Opti
 /// The autostart folder of this session.
 #[must_use]
 pub fn system_dir() -> Option<PathBuf> {
+    sunlit_core::user_state::require("the autostart folder");
     let config = std::env::var("XDG_CONFIG_HOME").ok();
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
@@ -240,8 +241,7 @@ pub fn entry_state(text: &str) -> Autostart {
         .as_deref()
         .and_then(|exec| parse_exec(exec).into_iter().next())
         .or_else(|| keys.try_exec.as_deref().map(unescape_string))
-        .map(PathBuf::from)
-        .unwrap_or_default();
+        .map_or_default(PathBuf::from);
     let is = |value: Option<&String>, word: &str| {
         value.is_some_and(|value| value.eq_ignore_ascii_case(word))
     };

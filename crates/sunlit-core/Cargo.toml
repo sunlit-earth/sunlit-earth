@@ -19,6 +19,8 @@ jxl-oxide.workspace = true
 astronomy-engine-bindings.workspace = true
 time.workspace = true
 serde.workspace = true
+serde_json.workspace = true
+semver.workspace = true
 toml.workspace = true
 dirs.workspace = true
 tracing.workspace = true
@@ -33,6 +35,8 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Shell",
     "Win32_Foundation",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
@@ -45,6 +49,7 @@ winreg.workspace = true
 x11rb.workspace = true
 zbus.workspace = true
 wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
 rustix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

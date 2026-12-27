@@ -56,10 +56,7 @@ pub(crate) fn resolve_textures(cli_dir: Option<&std::path::Path>) -> ResolvedTex
         pick("lroc_color_poles_1k.jxl"),
         pick("milkyway_2020_4k.jxl"),
     ];
-    let cube = dir
-        .as_deref()
-        .map(CubeTextures::resolve)
-        .unwrap_or_default();
+    let cube = dir.as_deref().map_or_default(CubeTextures::resolve);
     info!(
         textures_dir = ?dir,
         moon = ?paths[0],
@@ -132,6 +129,10 @@ pub(crate) fn engine_config(
         auto_refresh: config
             .auto_refresh_enabled
             .then(|| Duration::from_mins(u64::from(config.auto_refresh_interval_minutes.max(1)))),
+        cover: config
+            .auto_refresh_skip_fullscreen
+            .then(sunlit_core::cover::system_probe)
+            .flatten(),
         wallpaper: Arc::new(SystemWallpaper),
         display_mode: config.display_mode,
         anchor_monitor: config.anchor(),

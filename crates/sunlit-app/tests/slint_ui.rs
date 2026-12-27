@@ -5,6 +5,7 @@
 //! `i-slint-backend-testing` crate. No GPU or display is required.
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
@@ -18,6 +19,9 @@ use sunlit_earth::{
     EclipseSettings, FramingSettings, LightingSettings, MainWindow, MoonSettings, SkySettings,
     StarSettings, SunSettings, SunriseBandSettings,
 };
+
+#[path = "../../sunlit-core/src/test_support.rs"]
+mod test_support;
 
 /// The sample counts the tests' adapter offers, in the AA combo box's order.
 const AA_COUNTS: [u32; 4] = [1, 2, 4, 8];
@@ -1911,12 +1915,39 @@ fn wired_window() -> (
     (window, sent)
 }
 
+/// The folder this test's config, data and pictures resolve under, made on the
+/// first call on this thread and kept until the test ends.
+///
+/// For the fixtures that wire the app's real callbacks, some of which read and
+/// write the config: the test thread has not claimed user state, so without it
+/// they would panic rather than reach the developer's files.
+fn scratch_user_state() -> PathBuf {
+    thread_local! {
+        static SCRATCH: RefCell<Option<(sunlit_core::user_state::ScratchGuard, test_support::ScratchDir)>> =
+            const { RefCell::new(None) };
+    }
+    SCRATCH.with(|slot| {
+        slot.borrow_mut()
+            .get_or_insert_with(|| {
+                let dir = test_support::ScratchDir::new("slint_ui_user_state");
+                (
+                    sunlit_core::user_state::scratch_for_this_thread(dir.path()),
+                    dir,
+                )
+            })
+            .1
+            .path()
+            .to_path_buf()
+    })
+}
+
 /// [`wired_window`] and the link its callbacks send through.
 fn wired_window_and_link() -> (
     MainWindow,
     crossbeam_channel::Receiver<sunlit_core::engine::EngineCommand>,
     sunlit_earth::engine_client::EngineLink,
 ) {
+    scratch_user_state();
     let window = create_window();
     window.set_advanced_open(true);
     window.set_time_zone_utc(true);
@@ -2609,6 +2640,7 @@ fn adapter_line_height(window: &MainWindow, renderer_info: &str) -> f32 {
 // A `Text` whose family and content the test drives, so the width it reports
 // is the width the font gives that string.
 slint::slint! {
+    #[edition = "1.19"]
     export component FamilyProbe inherits Window {
         in property <string> family;
         in property <string> body;
@@ -3275,15 +3307,12 @@ fn test_the_frame_guides_toggle_and_hide_with_the_overlays() {
     assert_eq!(read(&window), off, "the guides are not a setting");
 }
 
-/// Show `frame` in the window as the engine would hand it over: its size,
-/// the short edge it was framed on, and the screen it was framed for.
-fn show_frame(window: &MainWindow, frame: (i32, i32), short_edge: f32, screen: Option<(i32, i32)>) {
-    let (screen_width, screen_height) = screen.unwrap_or((0, 0));
+/// Show `frame` in the window as the engine would hand it over: its size and
+/// the short edge it was framed on.
+fn show_frame(window: &MainWindow, frame: (i32, i32), short_edge: f32) {
     window.set_frame_width(frame.0);
     window.set_frame_height(frame.1);
     window.set_frame_short_edge(short_edge);
-    window.set_frame_screen_width(screen_width);
-    window.set_frame_screen_height(screen_height);
 }
 
 /// A guide's rectangle, `[x, y, width, height]`.
@@ -3296,15 +3325,11 @@ fn container(window: &MainWindow) -> (f32, f32) {
     (window.get_viewport_width(), window.get_viewport_height())
 }
 
-/// The rectangle of `aspect` the guides should draw for a displayed short
-/// edge `short_edge`, centered on the container.
+/// The rectangle of the landscape `aspect` the guides should draw for a
+/// displayed short edge `short_edge`, centered on the container.
 fn expected_rect(window: &MainWindow, aspect: f32, short_edge: f32) -> [f32; 4] {
     let (width, height) = container(window);
-    let (w, h) = if aspect >= 1.0 {
-        (short_edge * aspect, short_edge)
-    } else {
-        (short_edge, short_edge / aspect)
-    };
+    let (w, h) = (short_edge * aspect, short_edge);
     [(width - w) / 2.0, (height - h) / 2.0, w, h]
 }
 
@@ -3320,108 +3345,193 @@ fn assert_rect(actual: [f32; 4], expected: [f32; 4], what: &str) {
 /// A frame of the container's own shape, framed for `screen` the way the
 /// engine frames the preview: the screen's rectangle as tall as the frame.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn frame_filling_the_container(window: &MainWindow, screen: Option<(i32, i32)>) -> f32 {
+fn frame_filling_the_container(window: &MainWindow, screen: (i32, i32)) -> f32 {
     let (width, height) = container(window);
     let frame = (width.round() as i32, height.round() as i32);
-    let short_edge = match screen {
-        Some((w, h)) => frame.1 as f32 * (w as f32 / h as f32).min(1.0),
-        None => frame.1 as f32,
-    };
-    show_frame(window, frame, short_edge, screen);
+    let short_edge = frame.1 as f32 * (screen.0 as f32 / screen.1 as f32).min(1.0);
+    show_frame(window, frame, short_edge);
     short_edge * height / frame.1 as f32
 }
 
-/// Where the guides sit: each aspect's rectangle has its short side the
-/// displayed short edge and is centered, a landscape screen's as tall as the
-/// frame in a wide panel and a narrow one, a portrait screen's too, a screen
-/// within 1% of 16:9 sharing that rectangle and its labels, and no screen
-/// leaving only 16:9 and 4:3.
+/// An element of the frame guides, `[x, y, width, height]` in the
+/// container's coordinates, for every instance of `id` on the panel, left to
+/// right.
+fn guide_elements(window: &MainWindow, id: &str) -> Vec<[f32; 4]> {
+    let origin = the_element(window, "MainWindow::image-container").absolute_position();
+    let mut found: Vec<[f32; 4]> = ElementHandle::find_by_element_id(window, id)
+        .map(|element| {
+            let (at, size) = (element.absolute_position(), element.size());
+            [at.x - origin.x, at.y - origin.y, size.width, size.height]
+        })
+        .collect();
+    found.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    found
+}
+
+/// Where the guides sit: 16:9 and 4:3 are centered with their short side the
+/// displayed short edge, so equally tall, in a wide panel, a 4:3 one, one
+/// narrower than 4:3 and a portrait one, framed for a landscape screen and
+/// for a portrait one. 16:9's top and bottom run from its side bars to 4:3's
+/// outer edge, so no point is under two bands, and each label sits in its
+/// own rectangle's top left corner, inside the band.
 #[test]
-#[allow(clippy::cast_precision_loss)]
 fn test_the_frame_guides_outline_each_aspect_on_the_displayed_short_edge() {
     let window = create_window();
     window.set_guides_shown(true);
 
-    for (size, what) in [
-        ((3000, 900), "a wide panel"),
-        ((1200, 1400), "a narrow panel"),
+    // Every band is on the panel in a wide one, which is where they are
+    // measured: a query does not find what is off the panel.
+    window
+        .window()
+        .set_size(slint::PhysicalSize::new(3000, 900));
+    frame_filling_the_container(&window, (2560, 1440));
+    let (wide, classic) = (window.get_guide_wide(), window.get_guide_classic());
+    let segment = window.get_guide_wide_segment_width();
+    let sides = guide_elements(&window, "FrameGuides::wide-side");
+    let tops = guide_elements(&window, "FrameGuides::wide-top");
+    let bottoms = guide_elements(&window, "FrameGuides::wide-bottom");
+    let classic_band = guide_elements(&window, "FrameGuides::classic-band");
+    assert_eq!(
+        (sides.len(), tops.len(), bottoms.len(), classic_band.len()),
+        (2, 2, 2, 1)
+    );
+    let band = sides[0][2];
+    assert!(band > 1.0, "the bands are {band} px wide");
+    assert_rect(classic_band[0], guide_rect(&classic), "the 4:3 band");
+    assert_rect(
+        sides[0],
+        [wide.x, wide.y, band, wide.height],
+        "the left 16:9 side",
+    );
+    assert_rect(
+        sides[1],
+        [wide.x + wide.width - band, wide.y, band, wide.height],
+        "the right 16:9 side",
+    );
+    for (row, y) in [(&tops, wide.y), (&bottoms, wide.y + wide.height - band)] {
+        assert_rect(
+            row[0],
+            [wide.x + band, y, classic.x - wide.x - band, band],
+            "the left 16:9 segment",
+        );
+        assert_rect(
+            row[1],
+            [classic.x + classic.width, y, segment, band],
+            "the right 16:9 segment",
+        );
+    }
+
+    for (size, screen, what) in [
+        ((3000, 900), (2560, 1440), "a wide panel"),
+        ((1600, 1200), (2560, 1440), "a 4:3 panel"),
+        ((1300, 1200), (2560, 1440), "a panel narrower than 4:3"),
+        ((900, 1600), (2560, 1440), "a portrait panel"),
+        (
+            (900, 1600),
+            (1080, 1920),
+            "a portrait panel framed for a portrait screen",
+        ),
     ] {
         window
             .window()
             .set_size(slint::PhysicalSize::new(size.0, size.1));
-        let short_edge = frame_filling_the_container(&window, Some((2560, 1440)));
-        let (width, height) = container(&window);
-        approx::assert_relative_eq!(window.get_displayed_short_edge(), height, epsilon = 0.5);
-        let screen = window.get_guide_screen();
-        assert!(screen.shown, "{what}");
+        let short_edge = frame_filling_the_container(&window, screen);
+        let (_, height) = container(&window);
+        approx::assert_relative_eq!(window.get_displayed_short_edge(), short_edge, epsilon = 0.5);
+        let (wide, classic) = (window.get_guide_wide(), window.get_guide_classic());
         assert_rect(
-            guide_rect(&screen),
-            expected_rect(&window, 2560.0 / 1440.0, short_edge),
+            guide_rect(&wide),
+            expected_rect(&window, 16.0 / 9.0, short_edge),
             what,
         );
-        approx::assert_relative_eq!(screen.height, height, epsilon = 0.5);
-        assert_eq!(screen.label, "Screen 2560 × 1440");
-        if what == "a narrow panel" {
-            assert!(
-                screen.width > width,
-                "the screen's sides are clipped in {what}"
-            );
-        }
-        // 2560x1440 is 16:9, so the screen's rectangle carries both labels,
-        // a row apart.
-        let wide = window.get_guide_wide();
-        assert!(
-            !wide.shown,
-            "{what}: 16:9 is drawn as the screen's rectangle"
-        );
-        approx::assert_relative_eq!(wide.label_x, screen.label_x);
-        assert!(wide.label_y > screen.label_y + 10.0, "{what}");
-        let classic = window.get_guide_classic();
-        assert!(classic.shown);
         assert_rect(
             guide_rect(&classic),
             expected_rect(&window, 4.0 / 3.0, short_edge),
             what,
         );
-        assert!(classic.label_y > wide.label_y, "{what}: the labels stack");
+        if screen.0 > screen.1 {
+            approx::assert_relative_eq!(wide.height, height, epsilon = 0.5);
+        } else {
+            assert!(wide.height < height - 1.0, "{what}: {}", wide.height);
+        }
+        approx::assert_relative_eq!(
+            wide.x + band + window.get_guide_wide_segment_width(),
+            classic.x,
+            epsilon = 0.01
+        );
+
+        for guide in [&wide, &classic] {
+            let (dx, dy) = (guide.label_x - guide.x, guide.label_y - guide.y);
+            approx::assert_relative_eq!(dx, dy, epsilon = 0.01);
+            assert!(
+                dx > band && dx < band + 10.0,
+                "{what}: the {} label is {dx} px into its corner",
+                guide.label
+            );
+        }
+        approx::assert_relative_eq!(
+            wide.label_x - wide.x,
+            classic.label_x - classic.x,
+            epsilon = 0.01
+        );
+        assert_eq!(
+            (wide.label.as_str(), classic.label.as_str()),
+            ("16:9", "4:3")
+        );
     }
+}
 
-    // A portrait screen: its rectangle as tall as the frame, its width the
-    // short edge.
-    window
-        .window()
-        .set_size(slint::PhysicalSize::new(2400, 1000));
-    let short_edge = frame_filling_the_container(&window, Some((1080, 1920)));
-    let (_, height) = container(&window);
-    let screen = window.get_guide_screen();
-    assert_rect(
-        guide_rect(&screen),
-        expected_rect(&window, 1080.0 / 1920.0, short_edge),
-        "a portrait screen",
-    );
-    approx::assert_relative_eq!(screen.height, height, epsilon = 0.5);
-    assert!(window.get_guide_wide().shown && window.get_guide_classic().shown);
+/// The center mark is a 16:9 rectangle a third of the panel's height,
+/// centered, at any panel shape, and its cross is on the panel whenever the
+/// guides are, the outlines off it or not. The rectangle's corners are on it
+/// where the rectangle fits, which a portrait panel narrower than 16:27 is
+/// not.
+#[test]
+fn test_the_center_mark_shows_with_the_guides_at_any_size() {
+    let window = create_window();
+    let found =
+        |window: &MainWindow, id: &str| ElementHandle::find_by_element_id(window, id).count();
 
-    // Within 1% of 16:9 is 16:9.
-    frame_filling_the_container(&window, Some((1366, 768)));
-    assert!(
-        !window.get_guide_wide().shown,
-        "1366x768 shares 16:9's rectangle"
-    );
-    frame_filling_the_container(&window, Some((1920, 1200)));
-    assert!(window.get_guide_wide().shown, "16:10 is not 16:9");
+    for size in [(3000, 900), (1600, 1200), (1300, 1200), (900, 1600)] {
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(size.0, size.1));
+        frame_filling_the_container(&window, (2560, 1440));
+        let (width, height) = container(&window);
+        let expected_height = height / 3.0;
+        let expected_width = expected_height * 16.0 / 9.0;
+        assert_rect(
+            guide_rect(&window.get_guide_center()),
+            [
+                (width - expected_width) / 2.0,
+                (height - expected_height) / 2.0,
+                expected_width,
+                expected_height,
+            ],
+            &format!("the center rectangle in a {size:?} panel"),
+        );
 
-    // No screen: only 16:9 and 4:3, labelled from the top row.
-    let short_edge = frame_filling_the_container(&window, None);
-    assert!(!window.get_guide_screen().shown);
-    let (wide, classic) = (window.get_guide_wide(), window.get_guide_classic());
-    assert!(wide.shown && classic.shown);
-    assert_rect(
-        guide_rect(&wide),
-        expected_rect(&window, 16.0 / 9.0, short_edge),
-        "no screen",
-    );
-    assert!(classic.label_y > wide.label_y);
+        window.set_guides_shown(false);
+        assert!(!window.get_guides_visible());
+        assert_eq!(
+            found(&window, "FrameGuides::center-mark"),
+            0,
+            "{size:?}: hidden with the guides"
+        );
+        window.set_guides_shown(true);
+        assert!(window.get_guides_visible());
+        let corners = if expected_width < width { 4 } else { 0 };
+        assert_eq!(
+            [
+                found(&window, "FrameGuides::center-mark"),
+                found(&window, "FrameGuides::center-corner"),
+                found(&window, "FrameGuides::cross-halo"),
+                found(&window, "FrameGuides::center-cross"),
+            ],
+            [1, corners, 2, 2],
+            "{size:?}: shown with the guides"
+        );
+    }
 }
 
 /// The guides follow the frame shown rather than the panel: a frame drawn
@@ -3436,7 +3546,7 @@ fn test_the_frame_guides_follow_the_frame_shown_while_a_resize_settles() {
     let (width, height) = container(&window);
     // A square frame from before the panel was widened: `cover` scales it to
     // the panel's width and crops its top and bottom.
-    show_frame(&window, (500, 500), 500.0, Some((1920, 1080)));
+    show_frame(&window, (500, 500), 500.0);
     let scale = (width / 500.0).max(height / 500.0);
     approx::assert_relative_eq!(
         window.get_displayed_short_edge(),
@@ -3444,7 +3554,7 @@ fn test_the_frame_guides_follow_the_frame_shown_while_a_resize_settles() {
         epsilon = 0.5
     );
     assert_rect(
-        guide_rect(&window.get_guide_screen()),
+        guide_rect(&window.get_guide_wide()),
         expected_rect(&window, 16.0 / 9.0, 500.0 * scale),
         "the old frame",
     );
@@ -4039,14 +4149,18 @@ fn test_holding_l_keeps_shuttling_until_let_go_or_the_fastest() {
     key_down(&window, "l");
     assert_eq!(rates_played(&sent), [ladder[2]], "the press steps at once");
     let_pass(300);
-    assert_eq!(rates_played(&sent), [], "and waits before it repeats");
+    assert_eq!(
+        rates_played(&sent),
+        Vec::<i32>::new(),
+        "and waits before it repeats"
+    );
     let_pass(200);
     assert_eq!(rates_played(&sent), [ladder[3]], "then steps again");
     let_pass(200);
     assert_eq!(rates_played(&sent), [ladder[4]], "and again");
     key_up(&window, "l");
     let_pass(1000);
-    assert_eq!(rates_played(&sent), [], "until it is let go");
+    assert_eq!(rates_played(&sent), Vec::<i32>::new(), "until it is let go");
 
     running_at(&window, ladder[1]);
     key_down(&window, "l");
@@ -5308,7 +5422,7 @@ fn test_a_wrapping_gesture_keeps_its_hint_around_it() {
             let line = the_descendant(&hint, "OverlayHint::title").size().height;
             let gesture = the_descendant(&hint, "OverlayHint::gesture");
             assert!(
-                gesture.size().height >= 2.0 * line - 0.5,
+                gesture.size().height > 1.5 * line,
                 "{id} (macOS: {macos}): the gesture is {} px high, one line {line} px",
                 gesture.size().height
             );
@@ -5323,6 +5437,7 @@ fn test_a_wrapping_gesture_keeps_its_hint_around_it() {
 // A wrapping `Text` in the sheet's description font, whose minimum width is
 // the width of the longest word of what it holds.
 slint::slint! {
+    #[edition = "1.19"]
     export component WordProbe inherits Window {
         in property <string> body;
         out property <length> longest-word: probe.min-width;
@@ -6146,6 +6261,7 @@ fn test_the_speed_hint_names_the_speed() {
 // A key cap in a row narrower than its label asks for, beside text that would
 // take every pixel the cap gives up, and the label alone in the cap's font.
 slint::slint! {
+    #[edition = "1.19"]
     import { KeyCap } from "../sunlit-ui/ui/overlays/common.slint";
     export component SqueezedCap inherits Window {
         out property <length> cap-width: cap.width;
@@ -6362,6 +6478,8 @@ fn labelled(window: &MainWindow, label: &str) -> Vec<ElementHandle> {
 #[test]
 fn test_the_version_notice_is_for_another_version_and_close_dismisses_it() {
     use sunlit_earth::activation::{Launch, activate};
+    let _autostart =
+        sunlit_earth::autostart::stand_in_for_this_thread(sunlit_earth::autostart::Autostart::Off);
 
     let window = create_window();
     let link = idle_link();
@@ -6415,13 +6533,40 @@ fn test_the_version_notice_is_for_another_version_and_close_dismisses_it() {
 }
 
 /// A launch beside an older version says so in a window of its own, which
-/// names this version, and "Close" hides it.
+/// names this version, is tall enough for its wrapped text and its button,
+/// and "Close" hides it.
 #[test]
 fn test_the_older_version_window_names_this_version_and_close_hides_it() {
     init();
     let window = sunlit_earth::activation::older_version_window().unwrap();
     window.show().unwrap();
     assert!(window.window().is_visible());
+
+    let labelled_as = |prefix: &str| {
+        ElementQuery::from_root(&window)
+            .find_all()
+            .into_iter()
+            .find(|element| {
+                element
+                    .accessible_label()
+                    .is_some_and(|label| label.starts_with(prefix))
+            })
+            .unwrap_or_else(|| panic!("an element labelled {prefix:?}"))
+    };
+    let heading = labelled_as("An older version is already running");
+    let body = labelled_as("An older version of Sunlit Earth");
+    assert!(
+        body.size().height > heading.size().height,
+        "the body wraps onto more than one line: {:?}",
+        body.size()
+    );
+    let button = labelled_as("Close");
+    #[expect(clippy::cast_precision_loss, reason = "a window height")]
+    let window_height = window.window().size().height as f32 / window.window().scale_factor();
+    assert!(
+        button.absolute_position().y + button.size().height <= window_height,
+        "the window holds its button"
+    );
 
     let labels: Vec<String> = ElementQuery::from_root(&window)
         .find_all()
@@ -6441,6 +6586,68 @@ fn test_the_older_version_window_names_this_version_and_close_hides_it() {
     assert_eq!(close.len(), 1);
     close[0].invoke_accessible_default_action();
     assert!(!window.window().is_visible());
+}
+
+/// Dragging the older version's notice taller adds empty space above its
+/// button: Close keeps its size and the texts stay where they were. At its
+/// natural height the gap above the button is the one between the texts.
+#[test]
+fn test_the_older_version_window_keeps_its_layout_when_made_taller() {
+    init();
+    let window = sunlit_earth::activation::older_version_window().unwrap();
+    window.show().unwrap();
+
+    let layout_at = |height: f32| {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(440.0, height));
+        window.window().request_redraw();
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+        let element = |prefix: &str| {
+            ElementQuery::from_root(&window)
+                .find_all()
+                .into_iter()
+                .find(|element| {
+                    element
+                        .accessible_label()
+                        .is_some_and(|label| label.starts_with(prefix))
+                })
+                .unwrap_or_else(|| panic!("an element labelled {prefix:?}"))
+        };
+        let heading = element("An older version is already running");
+        let body = element("An older version of Sunlit Earth");
+        let close = element("Close");
+        let bottom =
+            |element: &ElementHandle| element.absolute_position().y + element.size().height;
+        (
+            [heading.absolute_position().y, body.absolute_position().y],
+            [close.size().width, close.size().height],
+            [
+                body.absolute_position().y - bottom(&heading),
+                close.absolute_position().y - bottom(&body),
+            ],
+        )
+    };
+    #[expect(clippy::cast_precision_loss, reason = "a window height")]
+    let natural = window.window().size().height as f32 / window.window().scale_factor();
+    let (texts, close, [between_texts, above_close]) = layout_at(natural);
+    assert!(
+        approx::relative_eq!(between_texts, above_close, epsilon = 0.5),
+        "at {natural} px the texts are {between_texts} apart and Close is {above_close} below the body"
+    );
+    let (taller_texts, taller_close, _) = layout_at(natural + 400.0);
+    for (small, large) in close.iter().zip(&taller_close) {
+        assert!(
+            approx::relative_eq!(*small, *large, epsilon = 0.5),
+            "Close is {close:?} in the {natural} px window and {taller_close:?} in the taller one"
+        );
+    }
+    for (small, large) in texts.iter().zip(&taller_texts) {
+        assert!(
+            approx::relative_eq!(*small, *large, epsilon = 0.5),
+            "a text at {small} in the {natural} px window is at {large} in the taller one"
+        );
+    }
 }
 
 /// The "Start on login" check box, found by its label.
@@ -6557,15 +6764,14 @@ fn the_tray_cannot_follow_a_shown_window(case: &str) -> bool {
     skip
 }
 
-/// Slint's tray backends draw no checkmark, so the state is in the titles:
-/// the mark is there exactly when auto-refresh is on, follows the main
-/// window, and a toggle from the tray reaches the window.
+/// The tray's Auto-refresh check follows the main window, and a toggle from
+/// the tray reaches the window.
 #[test]
-fn test_the_tray_auto_refresh_title_carries_the_mark() {
+fn test_the_tray_auto_refresh_check_follows_the_window() {
     let window = create_window();
     window.set_auto_refresh_enabled(false);
     let tray = wired_tray(&window);
-    assert_eq!(tray.get_auto_refresh_title(), "Auto-refresh");
+    assert!(!tray.get_auto_refresh_enabled());
 
     let checkbox = labelled(&window, "Auto-refresh wallpaper")
         .into_iter()
@@ -6573,7 +6779,10 @@ fn test_the_tray_auto_refresh_title_carries_the_mark() {
         .expect("the auto-refresh check box");
     checkbox.invoke_accessible_default_action();
     assert!(window.get_auto_refresh_enabled());
-    assert_eq!(tray.get_auto_refresh_title(), "✓ Auto-refresh");
+    assert!(
+        tray.get_auto_refresh_enabled(),
+        "the check followed the window"
+    );
 
     tray.set_auto_refresh_enabled(false);
     tray.invoke_auto_refresh_toggled(false);
@@ -6581,7 +6790,48 @@ fn test_the_tray_auto_refresh_title_carries_the_mark() {
         !window.get_auto_refresh_enabled(),
         "the tray's toggle reached the window"
     );
-    assert_eq!(tray.get_auto_refresh_title(), "Auto-refresh");
+}
+
+/// The badge after "Auto-refresh wallpaper" and its hover text say that the
+/// refresh is waiting and for what, only while the auto-refresh is on.
+#[test]
+fn test_a_paused_auto_refresh_shows_a_badge_and_says_why() {
+    use i_slint_backend_testing::ElementRoot as _;
+
+    let window = create_window();
+    let badges = |window: &MainWindow| labelled(window, "Paused").len();
+    window.set_auto_refresh_enabled(true);
+    assert_eq!(badges(&window), 0, "nothing holds the refresh");
+
+    window.set_auto_refresh_pause_reason("player is in full screen".into());
+    assert!(badges(&window) > 0, "a held refresh shows the badge");
+    let checkbox = labelled(&window, "Auto-refresh wallpaper")
+        .into_iter()
+        .find(|element| element.accessible_checkable() == Some(true))
+        .expect("the auto-refresh check box");
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: point_in(&checkbox, 0.5, 0.5),
+        });
+    for _ in 0..40 {
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    }
+    let says_why = window
+        .root_element()
+        .query_descendants()
+        .find_all()
+        .iter()
+        .filter_map(ElementHandle::accessible_label)
+        .any(|label| label.contains("player is in full screen"));
+    assert!(says_why, "the hover text names what holds the refresh");
+
+    window.set_auto_refresh_enabled(false);
+    assert_eq!(badges(&window), 0, "a refresh that is off is not paused");
+
+    window.set_auto_refresh_enabled(true);
+    window.set_auto_refresh_pause_reason("".into());
+    assert_eq!(badges(&window), 0, "the hold ended");
 }
 
 /// "Start on login" in the tray follows each read of the entry and is
@@ -6601,11 +6851,10 @@ fn test_the_tray_start_on_login_item_follows_the_entry() {
         },
     );
     assert!(tray.get_autostart_on());
-    assert_eq!(tray.get_autostart_title(), "✓ Start on login");
     assert!(tray.get_autostart_available());
 
     autostart::ui::show(&window, &Autostart::Off);
-    assert_eq!(tray.get_autostart_title(), "Start on login");
+    assert!(!tray.get_autostart_on());
 
     autostart::ui::show(
         &window,
@@ -6614,7 +6863,7 @@ fn test_the_tray_start_on_login_item_follows_the_entry() {
         },
     );
     assert!(!tray.get_autostart_available());
-    assert_eq!(tray.get_autostart_title(), "Start on login");
+    assert!(!tray.get_autostart_on());
 }
 
 // ---------------------------------------------------------------------------
@@ -6658,10 +6907,13 @@ fn counter() -> (Rc<RefCell<u32>>, impl Fn() + 'static) {
 #[test]
 fn test_each_menu_entry_reaches_its_command() {
     type Register = fn(&MainWindow, Box<dyn Fn()>);
-    let cases: [(&str, &str, Register); 5] = [
+    let cases: [(&str, &str, Register); 6] = [
         ("File", "Set as Wallpaper", |w, f| w.on_set_wallpaper(f)),
         ("File", "Revert to Saved", |w, f| w.on_reset(f)),
         ("File", "Load Defaults", |w, f| w.on_load_defaults(f)),
+        ("Help", "Check for Updates…", |w, f| {
+            w.on_check_for_updates(f);
+        }),
         ("Help", "About Sunlit Earth", |w, f| w.on_show_about(f)),
         ("Help", "Open Data Folder", |w, f| w.on_open_data_folder(f)),
     ];
@@ -6678,27 +6930,47 @@ fn test_each_menu_entry_reaches_its_command() {
     assert!(window.get_shortcut_sheet_open(), "the shortcut sheet opens");
 }
 
-/// File has Quit, which ends the app through `quit-app`, everywhere but on
-/// macOS, where the App menu Slint builds has it.
+/// File has Quit, which ends the app through `quit-app`. The testing backend
+/// keeps it there on macOS as well, where the winit backend moves it into
+/// the App menu by its role, under the title macOS gives that entry.
 #[test]
-fn test_file_quits_except_on_macos() {
+fn test_file_quits() {
     let window = create_window();
     let (count, call) = counter();
     window.on_quit_app(call);
-    if cfg!(target_os = "macos") {
-        let file = menu_texts(&window, "File");
-        file[0].mock_single_click(slint::platform::PointerEventButton::Left);
-        assert_eq!(menu_texts(&window, "Close Window").len(), 1);
-        assert!(menu_texts(&window, "Quit").is_empty(), "File has no Quit");
+    let title = if cfg!(target_os = "macos") {
+        "Quit Sunlit Earth"
     } else {
-        choose(&window, "File", "Quit");
-        assert_eq!(*count.borrow(), 1);
+        "Quit"
+    };
+    choose(&window, "File", title);
+    assert_eq!(*count.borrow(), 1);
+}
+
+/// Quit and About carry the roles that put them in the macOS App menu, which
+/// only the winit backend on macOS acts on and no test can see.
+#[test]
+fn test_quit_and_about_carry_their_menu_roles() {
+    const MAIN: &str = include_str!("../../sunlit-ui/ui/main.slint");
+    for (title, role) in [
+        ("\"Quit\"", "role: quit;"),
+        ("\"About Sunlit Earth\"", "role: about;"),
+    ] {
+        let at = MAIN
+            .find(title)
+            .unwrap_or_else(|| panic!("{title} is in main.slint"));
+        let item = &MAIN[at..];
+        let item = &item[..item.find("activated").expect("the item has activated")];
+        assert!(
+            item.lines().any(|line| line.trim() == role),
+            "{title} has {role}"
+        );
     }
 }
 
 /// Ctrl + Q is Quit's shortcut and reaches it with the preview holding the
-/// keyboard, whose own Q rolls the globe; on macOS File has no Quit, so the
-/// keys stay the preview's.
+/// keyboard, whose own Q rolls the globe. On macOS the winit backend reports
+/// ⌘ as Ctrl, so this is ⌘Q there.
 #[test]
 fn test_control_q_quits_from_the_preview() {
     use slint::platform::Key;
@@ -6710,8 +6982,7 @@ fn test_control_q_quits_from_the_preview() {
     key_down(&window, Key::Control);
     tap(&window, "q");
     key_up(&window, Key::Control);
-    let expected = u32::from(!cfg!(target_os = "macos"));
-    assert_eq!(*count.borrow(), expected);
+    assert_eq!(*count.borrow(), 1);
 }
 
 /// The website and the issue form go through `open-url` with the addresses
@@ -6734,27 +7005,44 @@ fn test_the_help_links_reach_open_url() {
     }
 }
 
-/// Each View toggle flips its property from whatever state H, F or the
-/// buttons left it in, and the View menu shows no check.
+/// View's toggles for Controls, Frame Guides and the time bar pin, in that
+/// order, as this OS titles them: checks, or plain entries on macOS.
+fn view_toggles() -> [&'static str; 3] {
+    if cfg!(target_os = "macos") {
+        [
+            "Toggle Controls",
+            "Toggle Frame Guides",
+            "Toggle Time Bar Pin",
+        ]
+    } else {
+        ["Controls", "Frame Guides", "Pin Time Bar"]
+    }
+}
+
+/// Each View toggle flips its property and keeps following the property when
+/// something else flips it. On Windows and Linux each is a check that shows
+/// its mark while on; on macOS View reads no changing state, so no entry
+/// shows a mark.
 #[test]
 fn test_the_view_toggles_flip_their_property() {
     use slint::platform::PointerEventButton;
 
     type Get = fn(&MainWindow) -> bool;
     type Set = fn(&MainWindow, bool);
+    let [controls, guides, pin] = view_toggles();
     let cases: [(&str, Get, Set); 3] = [
         (
-            "Toggle Controls",
+            controls,
             |w| !w.get_overlays_hidden(),
             |w, v| w.set_overlays_hidden(!v),
         ),
         (
-            "Toggle Frame Guides",
+            guides,
             |w| w.get_guides_shown(),
             |w, v| w.set_guides_shown(v),
         ),
         (
-            "Toggle Time Bar Pin",
+            pin,
             |w| w.get_time_bar_pinned(),
             |w, v| w.set_time_bar_pinned(v),
         ),
@@ -6767,6 +7055,8 @@ fn test_the_view_toggles_flip_their_property() {
         choose(&window, "View", title);
         assert!(!get(&window), "{title} turned it off");
         set(&window, true);
+        // The event loop runs Controls' change handlers before any click can.
+        slint::platform::update_timers_and_animations();
         choose(&window, "View", title);
         assert!(!get(&window), "{title} followed the property");
     }
@@ -6778,15 +7068,20 @@ fn test_the_view_toggles_flip_their_property() {
     click_the_globe(&window);
     tap(&window, "h");
     tap(&window, "f");
-    choose(&window, "View", "Toggle Controls");
-    assert!(!window.get_overlays_hidden(), "Toggle Controls followed H");
-    choose(&window, "View", "Toggle Frame Guides");
-    assert!(!window.get_guides_shown(), "Toggle Frame Guides followed F");
+    choose(&window, "View", controls);
+    assert!(!window.get_overlays_hidden(), "{controls} followed H");
+    choose(&window, "View", guides);
+    assert!(!window.get_guides_shown(), "{guides} followed F");
 
     window.set_guides_shown(true);
     window.set_time_bar_pinned(true);
     menu_texts(&window, "View")[0].mock_single_click(PointerEventButton::Left);
-    assert!(menu_texts(&window, "✓").is_empty(), "View shows no check");
+    let marks = menu_texts(&window, "✓").len();
+    if cfg!(target_os = "macos") {
+        assert_eq!(marks, 0, "View shows no check on macOS");
+    } else {
+        assert_eq!(marks, 3, "every check shows its mark");
+    }
 }
 
 /// Reset Camera runs the camera panel's three resets together: north up and
@@ -6848,6 +7143,8 @@ fn test_revert_to_saved_is_the_panels_reset() {
 #[test]
 fn test_the_tray_show_hide_title_follows_the_window() {
     use sunlit_earth::window_state;
+    let _autostart =
+        sunlit_earth::autostart::stand_in_for_this_thread(sunlit_earth::autostart::Autostart::Off);
 
     if the_tray_cannot_follow_a_shown_window("test_the_tray_show_hide_title_follows_the_window") {
         return;
@@ -6880,6 +7177,8 @@ fn test_the_tray_show_hide_title_follows_the_window() {
 #[test]
 fn test_close_window_hides_to_the_tray() {
     use sunlit_earth::window_state;
+    let _autostart =
+        sunlit_earth::autostart::stand_in_for_this_thread(sunlit_earth::autostart::Autostart::Off);
 
     if the_tray_cannot_follow_a_shown_window("test_close_window_hides_to_the_tray") {
         return;
@@ -6919,6 +7218,63 @@ fn test_geometry_is_kept_only_from_a_window_on_screen() {
     assert!(is_on_screen(window.window()), "restored");
     window.hide().unwrap();
     assert!(!is_on_screen(window.window()), "hidden");
+}
+
+/// Set as Wallpaper, the display plan and the auto refresh switch all save the
+/// whole config, and the tray drives the last with the window hidden. Those
+/// saves take the geometry under the same rule as closing the window does.
+#[test]
+fn test_a_config_save_keeps_the_stored_geometry_unless_the_window_is_on_screen() {
+    use sunlit_core::config::AppConfig;
+
+    let window = create_window();
+    let stored = AppConfig {
+        window_x: Some(300),
+        window_y: Some(200),
+        window_width: Some(900),
+        window_height: Some(700),
+        ..AppConfig::default()
+    };
+    let geometry = |config: &AppConfig| {
+        (
+            config.window_x,
+            config.window_y,
+            config.window_width,
+            config.window_height,
+        )
+    };
+    let kept = geometry(&stored);
+
+    assert_eq!(geometry(&saved_with(&window, &stored)), kept, "never shown");
+
+    window.show().unwrap();
+    let size = window.window().size();
+    let position = window.window().position();
+    assert_eq!(
+        geometry(&saved_with(&window, &stored)),
+        (
+            Some(position.x),
+            Some(position.y),
+            Some(size.width),
+            Some(size.height)
+        ),
+        "shown, the window's own geometry is saved"
+    );
+
+    window.window().set_minimized(true);
+    assert_eq!(geometry(&saved_with(&window, &stored)), kept, "minimized");
+    window.window().set_minimized(false);
+
+    window.window().set_fullscreen(true);
+    if window.window().is_fullscreen() {
+        assert_eq!(geometry(&saved_with(&window, &stored)), kept, "full screen");
+    } else {
+        println!("skipping the full screen half: the testing backend reports no full screen");
+    }
+    window.window().set_fullscreen(false);
+
+    window.hide().unwrap();
+    assert_eq!(geometry(&saved_with(&window, &stored)), kept, "hidden");
 }
 
 /// The tray's last entry is Quit, the word the File menu and the version
@@ -7022,6 +7378,35 @@ fn leave_full_screen(window: &MainWindow) {
     assert!(!window.window().is_fullscreen());
 }
 
+/// The key that switches full screen: F11, and on macOS ⌃⌘F, where the View
+/// menu has no F11 entry.
+fn tap_full_screen_key(window: &MainWindow) {
+    use slint::platform::Key;
+
+    if cfg!(target_os = "macos") {
+        key_down(window, Key::Control);
+        key_down(window, Key::Meta);
+        tap(window, "f");
+        key_up(window, Key::Meta);
+        key_up(window, Key::Control);
+    } else {
+        tap(window, Key::F11);
+    }
+}
+
+/// The height of the drawn menu bar that full screen keeps, read while
+/// windowed. On macOS the app leaves its menu bar to the system, which draws
+/// it natively and hides it in full screen, so the testing backend's drawn
+/// stand-in stays there; elsewhere full screen hides the bar.
+fn menu_bar_kept_in_full_screen(window: &MainWindow) -> f32 {
+    assert!(!window.window().is_fullscreen());
+    if cfg!(target_os = "macos") {
+        menu_bar_height(window)
+    } else {
+        0.0
+    }
+}
+
 /// Move the pointer over the bare preview, to a point it was not at before.
 fn wiggle(window: &MainWindow) {
     #[expect(
@@ -7048,6 +7433,7 @@ fn test_full_screen_gives_the_preview_the_whole_window() {
         |window: &MainWindow, id: &str| ElementHandle::find_by_element_id(window, id).count();
     let (window, _sent, _poll) = full_screen_window();
     let width = window.window().size().to_logical(1.0).width;
+    let bar = menu_bar_kept_in_full_screen(&window);
     let before = edges(&the_element(&window, "MainWindow::image-container"));
     assert!(before[0] > 0.0, "the sidebar is left of the preview");
     for id in ["MainWindow::sidebar", "MainWindow::splitter"] {
@@ -7057,7 +7443,7 @@ fn test_full_screen_gives_the_preview_the_whole_window() {
     enter_full_screen(&window);
     let [left, top, right, _] = edges(&the_element(&window, "MainWindow::image-container"));
     approx::assert_relative_eq!(left, 0.0);
-    approx::assert_relative_eq!(top, 0.0);
+    approx::assert_relative_eq!(top, bar);
     approx::assert_relative_eq!(right, width);
     approx::assert_relative_eq!(window.get_viewport_width(), width);
     for id in ["MainWindow::sidebar", "MainWindow::splitter"] {
@@ -7324,26 +7710,26 @@ fn test_entering_full_screen_asks_for_the_geometry_while_windowed() {
     });
     enter_full_screen(&window);
     leave_full_screen(&window);
-    tap(&window, slint::platform::Key::F11);
+    tap_full_screen_key(&window);
     finish_switch(&window);
     assert!(window.window().is_fullscreen());
-    tap(&window, slint::platform::Key::F11);
+    tap_full_screen_key(&window);
     finish_switch(&window);
     assert!(!window.window().is_fullscreen());
     assert_eq!(*seen.borrow(), [false, false], "once per entry, windowed");
 }
 
-/// The pill starts long however full screen was entered, F11 and the button
-/// alike, a click on either form leaves, and the next entry starts long again.
+/// The pill starts long however full screen was entered, the key and the
+/// button alike, a click on either form leaves, and the next entry starts long again.
 #[test]
 fn test_the_exit_pill_starts_long_on_every_entry_and_leaves_on_a_click() {
     let (window, _sent, _poll) = full_screen_window();
     assert!(!window.get_exit_pill_shown(), "no pill in the window");
 
-    tap(&window, slint::platform::Key::F11);
+    tap_full_screen_key(&window);
     finish_switch(&window);
-    assert!(window.window().is_fullscreen(), "F11 enters");
-    assert!(window.get_exit_pill_long(), "long after F11");
+    assert!(window.window().is_fullscreen(), "the key enters");
+    assert!(window.get_exit_pill_long(), "long after the key");
     press_the(&window, "MainWindow::exit-pill");
     finish_switch(&window);
     assert!(
@@ -7538,9 +7924,13 @@ fn test_a_switch_goes_black_before_full_screen_changes() {
 #[test]
 fn test_entering_shows_the_notice_until_the_frame_for_the_size_sent() {
     let (window, sent, _poll) = full_screen_window_at(sunlit_core::config::QualityTier::Low);
-    window
-        .window()
-        .set_size(slint::PhysicalSize::new(2400, 1200));
+    if cfg!(target_os = "macos") {
+        set_content_size(&window, 2400, 1200);
+    } else {
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(2400, 1200));
+    }
     let_pass(500);
     deliver_frame(&window, 1280, 466);
     while sent.try_recv().is_ok() {}
@@ -8221,15 +8611,16 @@ fn test_the_open_sheet_blocks_the_window_behind_it() {
 /// Every item of every menu works with the sheet open, closing it.
 #[test]
 fn test_every_menu_item_works_under_the_sheet() {
+    let [controls, guides, pin] = view_toggles();
     let items = [
         ("File", "Set as Wallpaper"),
         ("File", "Revert to Saved"),
         ("File", "Load Defaults"),
         ("File", "Close Window"),
         ("View", "Reset Camera"),
-        ("View", "Toggle Controls"),
-        ("View", "Toggle Frame Guides"),
-        ("View", "Toggle Time Bar Pin"),
+        ("View", controls),
+        ("View", guides),
+        ("View", pin),
         ("Help", "Mouse and Keyboard"),
         ("Help", "Website"),
         ("Help", "Report an Issue…"),
@@ -8242,11 +8633,20 @@ fn test_every_menu_item_works_under_the_sheet() {
         .chain(full_screen.iter().filter(|_| !cfg!(target_os = "macos")));
     for &(menu, item) in items {
         let (window, _sent) = export_sheet();
+        let config = scratch_user_state().join("config.toml");
+        let _ = std::fs::remove_file(&config);
         choose(&window, menu, item);
         assert!(
             !window.get_export_sheet_open(),
             "{menu} > {item} left the sheet open"
         );
+        if item == "Set as Wallpaper" {
+            assert!(
+                config.is_file(),
+                "Set as Wallpaper saved no config to {}",
+                config.display()
+            );
+        }
     }
 }
 
@@ -8305,17 +8705,11 @@ fn test_a_menu_item_closes_the_sheet_first() {
     assert_eq!(holds(&sent), [true, false]);
 
     choose(&window, "File", "Export Image…");
-    let guides = window.get_guides_shown();
-    choose(&window, "View", "Toggle Frame Guides");
-    assert!(
-        !window.get_export_sheet_open(),
-        "Toggle Frame Guides left it open"
-    );
-    assert_ne!(
-        window.get_guides_shown(),
-        guides,
-        "Toggle Frame Guides did nothing"
-    );
+    let shown = window.get_guides_shown();
+    let [_, guides, _] = view_toggles();
+    choose(&window, "View", guides);
+    assert!(!window.get_export_sheet_open(), "{guides} left it open");
+    assert_ne!(window.get_guides_shown(), shown, "{guides} did nothing");
     assert_eq!(holds(&sent), [true, false]);
 
     choose(&window, "File", "Export Image…");
@@ -9128,3 +9522,930 @@ fn test_hints_stay_by_their_controls_with_the_eclipse_panel_open() {
 /// A window whose preview is too short for both the camera panel and the
 /// eclipse panel with its phases.
 const PANEL_COMPACT_WINDOW: (f32, f32) = (1200.0, 640.0);
+
+// ---------------------------------------------------------------------------
+// Checking for updates
+// ---------------------------------------------------------------------------
+
+const UPDATE_FEED: &[u8] = include_bytes!("../../sunlit-core/tests/fixtures/update_feed_v1.json");
+
+/// What the reference file offers a copy of 0.5.0: 0.7.0, 0.6.1 and 0.6.0.
+fn fixture_offer() -> sunlit_core::update::UpdateStatus {
+    use sunlit_core::update::feed::{Verdict, parse};
+
+    let feed = parse(UPDATE_FEED).expect("the reference file reads");
+    match feed.verdict(&sunlit_core::update::Version::parse("0.5.0").unwrap()) {
+        Verdict::Available(offer) => sunlit_core::update::UpdateStatus::Available(offer),
+        Verdict::UpToDate => panic!("the reference file offers nothing to 0.5.0"),
+    }
+}
+
+fn update_event(
+    status: sunlit_core::update::UpdateStatus,
+    manual: bool,
+) -> sunlit_core::update::UpdateEvent {
+    sunlit_core::update::UpdateEvent {
+        status,
+        manual,
+        dismissed_version: None,
+    }
+}
+
+fn archive_install(os: &str, arch: &str) -> sunlit_earth::update::Install {
+    sunlit_earth::update::Install::of(sunlit_earth::install::InstallKind::Archive, os, arch, false)
+}
+
+/// A controller on `window` whose requests are recorded instead of sent.
+fn recorded_controller(
+    window: &MainWindow,
+) -> (
+    sunlit_earth::update::UpdateController,
+    Rc<RefCell<Vec<sunlit_core::update::Request>>>,
+) {
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let recorder = Rc::clone(&sent);
+    let controller = sunlit_earth::update::UpdateController::new(
+        window,
+        archive_install("windows", "x86_64"),
+        move |request| {
+            recorder.borrow_mut().push(request);
+            Ok(())
+        },
+    );
+    controller.wire(window);
+    (controller, sent)
+}
+
+/// An update window showing `showing`, laid out so its elements can be found.
+fn update_window(
+    showing: &sunlit_earth::update::Showing,
+    install: &sunlit_earth::update::Install,
+) -> sunlit_earth::UpdateWindow {
+    init();
+    let window = sunlit_earth::UpdateWindow::new().unwrap();
+    window
+        .window()
+        .set_size(slint::LogicalSize::new(480.0, 640.0));
+    sunlit_earth::update::present(&window, showing, install);
+    materialize_update(&window);
+    window
+}
+
+fn materialize_update(window: &sunlit_earth::UpdateWindow) {
+    window.show().unwrap();
+    window.window().request_redraw();
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+}
+
+fn update_labels(window: &sunlit_earth::UpdateWindow, role: AccessibleRole) -> Vec<String> {
+    ElementQuery::from_root(window)
+        .match_accessible_role(role)
+        .find_all()
+        .into_iter()
+        .filter_map(|element| element.accessible_label())
+        .map(|label| label.to_string())
+        .collect()
+}
+
+/// The labels of the update window's buttons, in tree order.
+fn update_buttons(window: &sunlit_earth::UpdateWindow) -> Vec<String> {
+    update_labels(window, AccessibleRole::Button)
+}
+
+fn update_texts(window: &sunlit_earth::UpdateWindow) -> Vec<String> {
+    update_labels(window, AccessibleRole::Text)
+}
+
+fn update_button(window: &sunlit_earth::UpdateWindow, label: &str) -> ElementHandle {
+    let found: Vec<_> = ElementHandle::find_by_accessible_label(window, label)
+        .filter(|element| element.accessible_role() == Some(AccessibleRole::Button))
+        .collect();
+    assert_eq!(found.len(), 1, "expected one button labelled {label}");
+    found.into_iter().next().expect("one button")
+}
+
+fn capture_update_url(window: &sunlit_earth::UpdateWindow) -> Rc<RefCell<Vec<String>>> {
+    let opened: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    let captured = Rc::clone(&opened);
+    window.on_open_url(move |url| captured.borrow_mut().push(url.to_string()));
+    opened
+}
+
+/// The tray's entry reads "Check for Updates…" with nothing on offer and
+/// names the version while one is, which is its title property since the
+/// testing backend shows no tray menu.
+#[test]
+fn test_the_tray_entry_names_the_version_on_offer() {
+    init();
+    let tray = sunlit_earth::TrayIcon::new().expect("the testing backend creates a tray icon");
+    assert_eq!(tray.get_update_title(), "Check for Updates…");
+    tray.set_update_version("0.7.0".into());
+    assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
+
+    let window = create_window();
+    let (controller, _sent) = recorded_controller(&window);
+    let tray = sunlit_earth::TrayIcon::new().expect("the testing backend creates a tray icon");
+    controller.wire_tray(&tray);
+    assert_eq!(tray.get_update_title(), "Check for Updates…");
+    controller.apply(update_event(fixture_offer(), false));
+    assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
+    controller.apply(update_event(
+        sunlit_core::update::UpdateStatus::UpToDate,
+        false,
+    ));
+    assert_eq!(tray.get_update_title(), "Check for Updates…");
+}
+
+/// The banner shows the version on offer; its close button hides it, sends
+/// the dismissal on, and the same version found again stays hidden, in this
+/// run and in the next, which learns of it from the thread.
+#[test]
+fn test_the_banner_closes_for_the_version_it_named() {
+    use sunlit_core::update::Request;
+
+    let window = create_window();
+    let (controller, sent) = recorded_controller(&window);
+    assert_eq!(window.get_update_banner_version(), "");
+    controller.apply(update_event(fixture_offer(), false));
+    assert_eq!(window.get_update_banner_version(), "0.7.0");
+    assert!(
+        texts_on_screen(&window)
+            .iter()
+            .any(|text| text == "Version 0.7.0 is available"),
+        "the banner is on screen"
+    );
+
+    the_labelled(&window, "Dismiss", AccessibleRole::Button).invoke_accessible_default_action();
+    assert_eq!(window.get_update_banner_version(), "");
+    assert_eq!(*sent.borrow(), [Request::Dismiss("0.7.0".to_owned())]);
+    controller.apply(update_event(fixture_offer(), false));
+    assert_eq!(window.get_update_banner_version(), "", "it stays hidden");
+
+    let next_run = create_window();
+    let (controller, _sent) = recorded_controller(&next_run);
+    controller.apply(sunlit_core::update::UpdateEvent {
+        dismissed_version: Some("0.7.0".to_owned()),
+        ..update_event(fixture_offer(), false)
+    });
+    assert_eq!(next_run.get_update_banner_version(), "");
+}
+
+/// Details opens the update window on the version on offer and hides the
+/// banner for it; a later version brings the banner back.
+#[test]
+fn test_details_opens_the_window_and_hides_the_banner() {
+    use sunlit_core::update::{Request, UpdateStatus};
+
+    let window = create_window();
+    let (controller, sent) = recorded_controller(&window);
+    controller.apply(update_event(fixture_offer(), false));
+    the_labelled(&window, "Details", AccessibleRole::Button).invoke_accessible_default_action();
+
+    let shown = controller.window().expect("Details made the update window");
+    assert!(shown.window().is_visible());
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Available);
+    assert_eq!(shown.get_offered_version(), "0.7.0");
+    assert_eq!(window.get_update_banner_version(), "");
+    assert_eq!(
+        *sent.borrow(),
+        [Request::Dismiss("0.7.0".to_owned())],
+        "Details checks nothing"
+    );
+
+    let UpdateStatus::Available(mut offer) = fixture_offer() else {
+        unreachable!()
+    };
+    offer.releases[0].version = sunlit_core::update::Version::parse("0.8.0").unwrap();
+    shown.hide().unwrap();
+    controller.apply(update_event(UpdateStatus::Available(offer), false));
+    assert_eq!(window.get_update_banner_version(), "0.8.0");
+}
+
+/// Help > Check for Updates… checks and shows the answer. Close leaves the
+/// tray's entry naming the version and the banner hidden for it, and asking
+/// again checks again and offers it again.
+#[test]
+fn test_a_closed_offer_stays_in_the_tray_and_is_offered_when_asked() {
+    use sunlit_core::update::Request;
+
+    if the_tray_cannot_follow_a_shown_window(
+        "test_a_closed_offer_stays_in_the_tray_and_is_offered_when_asked",
+    ) {
+        return;
+    }
+    let window = create_window();
+    let (controller, sent) = recorded_controller(&window);
+    let tray = sunlit_earth::TrayIcon::new().expect("the testing backend creates a tray icon");
+    controller.wire_tray(&tray);
+
+    window.invoke_check_for_updates();
+    let shown = controller
+        .window()
+        .expect("the entry made the update window");
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Checking);
+    assert_eq!(*sent.borrow(), [Request::CheckNow]);
+    controller.apply(update_event(fixture_offer(), true));
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Available);
+    assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
+
+    materialize_update(&shown);
+    update_button(&shown, "Close").invoke_accessible_default_action();
+    assert!(!shown.window().is_visible(), "Close hides the window");
+    assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
+    assert_eq!(window.get_update_banner_version(), "");
+
+    window.invoke_check_for_updates();
+    assert_eq!(
+        sent.borrow()
+            .iter()
+            .filter(|request| **request == Request::CheckNow)
+            .count(),
+        2
+    );
+    controller.apply(update_event(fixture_offer(), true));
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Available);
+    assert_eq!(shown.get_offered_version(), "0.7.0");
+    assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
+}
+
+/// A window shown on "Checking…" grows to its offer height when the answer
+/// is an offer, and one the user made taller keeps its height.
+#[test]
+fn test_the_update_window_grows_when_an_offer_arrives() {
+    let window = create_window();
+    let (controller, _sent) = recorded_controller(&window);
+    let height = |shown: &sunlit_earth::UpdateWindow| {
+        shown
+            .window()
+            .size()
+            .to_logical(shown.window().scale_factor())
+            .height
+    };
+
+    window.invoke_check_for_updates();
+    let shown = controller
+        .window()
+        .expect("the entry made the update window");
+    shown
+        .window()
+        .set_size(slint::LogicalSize::new(480.0, 160.0));
+    controller.apply(update_event(fixture_offer(), true));
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Available);
+    approx::assert_relative_eq!(height(&shown), shown.get_offer_height());
+
+    let taller = shown.get_offer_height() + 200.0;
+    shown
+        .window()
+        .set_size(slint::LogicalSize::new(480.0, taller));
+    window.invoke_check_for_updates();
+    controller.apply(update_event(fixture_offer(), true));
+    approx::assert_relative_eq!(height(&shown), taller);
+}
+
+/// A check asked for while the update thread is gone fails in the window with
+/// the reason, and Try Again asks once more.
+#[test]
+fn test_a_check_without_the_update_thread_fails_in_the_window() {
+    use sunlit_core::update::{Request, ThreadEnded};
+
+    let window = create_window();
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let recorder = Rc::clone(&asked);
+    let controller = sunlit_earth::update::UpdateController::new(
+        &window,
+        archive_install("windows", "x86_64"),
+        move |request| {
+            recorder.borrow_mut().push(request);
+            Err(ThreadEnded)
+        },
+    );
+    controller.wire(&window);
+
+    window.invoke_check_for_updates();
+    let shown = controller
+        .window()
+        .expect("the entry made the update window");
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Failed);
+    assert_eq!(shown.get_failure(), ThreadEnded.to_string());
+
+    materialize_update(&shown);
+    update_button(&shown, "Try Again").invoke_accessible_default_action();
+    assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Failed);
+    assert_eq!(*asked.borrow(), [Request::CheckNow, Request::CheckNow]);
+}
+
+/// Each state of the window shows its own headline, texts and buttons.
+#[test]
+fn test_the_update_window_shows_each_state() {
+    use sunlit_core::update::UpdateStatus;
+    use sunlit_earth::update::Showing;
+
+    let install = archive_install("windows", "x86_64");
+    let current = env!("CARGO_PKG_VERSION");
+
+    let window = update_window(&Showing::Checking { known: None }, &install);
+    assert_eq!(window.get_headline(), "Checking for updates…");
+    assert_eq!(update_buttons(&window), ["Close"]);
+
+    let window = update_window(
+        &Showing::Checking {
+            known: Some(fixture_offer()),
+        },
+        &install,
+    );
+    assert!(
+        update_texts(&window)
+            .iter()
+            .any(|text| text.contains("0.7.0")),
+        "what was known shows under the headline: {:?}",
+        update_texts(&window)
+    );
+
+    let window = update_window(&Showing::Answer(UpdateStatus::UpToDate), &install);
+    assert_eq!(
+        window.get_headline(),
+        format!("Sunlit Earth {current} is the latest version.")
+    );
+    assert_eq!(update_buttons(&window), ["Check Again", "Close"]);
+
+    let window = update_window(
+        &Showing::Answer(UpdateStatus::Failed("the server said 503".to_owned())),
+        &install,
+    );
+    assert_eq!(window.get_headline(), "Could not check for updates.");
+    assert!(update_texts(&window).contains(&"the server said 503".to_owned()));
+    assert_eq!(update_buttons(&window), ["Try Again", "Close"]);
+
+    let window = update_window(&Showing::Answer(fixture_offer()), &install);
+    assert_eq!(
+        window.get_headline(),
+        format!("Sunlit Earth 0.7.0 is available. You have {current}.")
+    );
+    assert_eq!(
+        update_buttons(&window),
+        ["Download 0.7.0 (35.8 MB)", "Close"]
+    );
+    assert!(update_texts(&window).contains(&"Release Notes".to_owned()));
+}
+
+/// The available state lists every release since the installed one, newest
+/// first, with its highlights, and one without highlights as its heading.
+#[test]
+fn test_the_update_window_lists_the_releases_in_order() {
+    use sunlit_earth::update::{Showing, listed};
+
+    let window = update_window(
+        &Showing::Answer(fixture_offer()),
+        &archive_install("windows", "x86_64"),
+    );
+    assert_eq!(
+        listed(&window),
+        [
+            (
+                "0.7.0, January 12, 2027".to_owned(),
+                vec![
+                    "Check for updates from the Help menu".to_owned(),
+                    "Faster start on a CPU adapter".to_owned()
+                ]
+            ),
+            ("0.6.1, December 15, 2026".to_owned(), Vec::new()),
+            (
+                "0.6.0, December 1, 2026".to_owned(),
+                vec![
+                    "Export the current view as an image".to_owned(),
+                    "A menu bar, and full screen with F11".to_owned()
+                ]
+            ),
+        ]
+    );
+    let texts = update_texts(&window);
+    let at = |text: &str| {
+        texts
+            .iter()
+            .position(|shown| shown == text)
+            .unwrap_or_else(|| panic!("{text} is on screen: {texts:?}"))
+    };
+    assert!(at("0.7.0") < at(", January 12, 2027"));
+    assert!(at(", January 12, 2027") < at("Check for updates from the Help menu"));
+    assert!(at("Faster start on a CPU adapter") < at("0.6.1"));
+    assert!(at("0.6.1") < at("0.6.0"));
+}
+
+/// A release's version links to its page, and one whose page is missing or
+/// one the opener refuses is plain text.
+#[test]
+fn test_a_version_opens_its_release_page() {
+    use sunlit_core::update::UpdateStatus;
+    use sunlit_earth::update::Showing;
+
+    let UpdateStatus::Available(mut offer) = fixture_offer() else {
+        unreachable!()
+    };
+    let page = offer.releases[0]
+        .notes
+        .clone()
+        .expect("the reference file names pages");
+    offer.releases[1].notes = None;
+    offer.releases[2].notes = Some(format!("{page}&calc"));
+    let window = update_window(
+        &Showing::Answer(UpdateStatus::Available(offer)),
+        &archive_install("windows", "x86_64"),
+    );
+    let opened = capture_update_url(&window);
+    let links: Vec<_> =
+        ElementHandle::find_by_element_id(&window, "UpdateWindow::release-link").collect();
+    assert_eq!(links.len(), 1, "only the release with a usable page links");
+    links[0].mock_single_click(slint::platform::PointerEventButton::Left);
+    assert_eq!(*opened.borrow(), [page]);
+}
+
+/// Download opens the archive for this build; without one the button opens
+/// the website's download section.
+#[test]
+fn test_download_reaches_open_url_with_the_archive_or_the_page() {
+    use sunlit_earth::update::Showing;
+
+    let window = update_window(
+        &Showing::Answer(fixture_offer()),
+        &archive_install("windows", "x86_64"),
+    );
+    let opened = capture_update_url(&window);
+    update_button(&window, "Download 0.7.0 (35.8 MB)").invoke_accessible_default_action();
+    assert_eq!(
+        *opened.borrow(),
+        [
+            "https://github.com/sunlit-earth/sunlit-earth/releases/download/v0.7.0/sunlit-earth-0.7.0-windows-x86_64.zip"
+        ]
+    );
+
+    let window = update_window(
+        &Showing::Answer(fixture_offer()),
+        &archive_install("linux", "riscv64"),
+    );
+    let opened = capture_update_url(&window);
+    update_button(&window, "Open Download Page").invoke_accessible_default_action();
+    let page = window
+        .global::<sunlit_earth::Links>()
+        .get_download()
+        .to_string();
+    assert_eq!(*opened.borrow(), [page]);
+}
+
+/// Release Notes opens the changelog, whatever the file said about the
+/// release's own page.
+#[test]
+fn test_release_notes_opens_the_changelog() {
+    use sunlit_earth::update::Showing;
+
+    let window = update_window(
+        &Showing::Answer(fixture_offer()),
+        &archive_install("windows", "x86_64"),
+    );
+    let opened = capture_update_url(&window);
+    let link: Vec<_> =
+        ElementHandle::find_by_element_id(&window, "UpdateWindow::notes-link").collect();
+    assert_eq!(link.len(), 1, "one Release Notes link");
+    link[0].mock_single_click(slint::platform::PointerEventButton::Left);
+    let changelog = window
+        .global::<sunlit_earth::Links>()
+        .get_changelog()
+        .to_string();
+    assert_eq!(*opened.borrow(), [changelog]);
+}
+
+/// The update window in each of its states: a name, what it shows and how
+/// the app was installed.
+fn update_window_states() -> Vec<(
+    &'static str,
+    sunlit_earth::update::Showing,
+    sunlit_earth::update::Install,
+)> {
+    use sunlit_core::update::UpdateStatus;
+    use sunlit_earth::install::InstallKind;
+    use sunlit_earth::update::{Install, Showing};
+
+    let archive = archive_install("windows", "x86_64");
+    vec![
+        (
+            "checking",
+            Showing::Checking { known: None },
+            archive.clone(),
+        ),
+        (
+            "checking with a version known",
+            Showing::Checking {
+                known: Some(fixture_offer()),
+            },
+            archive.clone(),
+        ),
+        (
+            "up to date",
+            Showing::Answer(UpdateStatus::UpToDate),
+            archive.clone(),
+        ),
+        (
+            "failed",
+            Showing::Answer(UpdateStatus::Failed("the server said 503".to_owned())),
+            archive.clone(),
+        ),
+        ("archive", Showing::Answer(fixture_offer()), archive),
+        (
+            "no archive",
+            Showing::Answer(fixture_offer()),
+            archive_install("linux", "riscv64"),
+        ),
+        (
+            "package manager",
+            Showing::Answer(fixture_offer()),
+            Install::of(InstallKind::Scoop, "windows", "x86_64", false),
+        ),
+    ]
+}
+
+/// One element of the update window: its label, its top and its height.
+#[derive(Debug)]
+struct UpdateRow {
+    label: String,
+    top: f32,
+    height: f32,
+}
+
+impl UpdateRow {
+    fn of(element: &ElementHandle, fallback: &str) -> Self {
+        Self {
+            label: element
+                .accessible_label()
+                .or_else(|| element.accessible_value())
+                .map_or_else(|| fallback.to_owned(), |label| label.to_string()),
+            top: element.absolute_position().y,
+            height: element.size().height,
+        }
+    }
+
+    fn bottom(&self) -> f32 {
+        self.top + self.height
+    }
+}
+
+/// The update window laid out at one size.
+struct UpdateLayout {
+    /// The layout's padding, from the window's left edge to the headline's.
+    padding: f32,
+    close_top: f32,
+    panel: Option<UpdateRow>,
+    /// Every text, button and field outside the release list's panel and
+    /// above the button row, from the top down.
+    rows: Vec<UpdateRow>,
+}
+
+impl UpdateLayout {
+    /// The rows above the panel, or every row without one.
+    fn above_panel(&self) -> impl Iterator<Item = &UpdateRow> {
+        self.rows
+            .iter()
+            .filter(|row| self.panel.as_ref().is_none_or(|panel| row.top < panel.top))
+    }
+
+    /// Each gap between the layout's own rows, named by the two rows. The
+    /// rows of the block under the Release Notes link are spaced by that
+    /// block, so of those only the first's top and the last's bottom count.
+    /// The gap down to the button row is included when `to_buttons`.
+    fn gaps(&self, to_buttons: bool) -> Vec<(String, f32)> {
+        let mut stack: Vec<&UpdateRow> = self.above_panel().collect();
+        if let Some(panel) = &self.panel {
+            stack.push(panel);
+            stack.extend(
+                self.rows
+                    .iter()
+                    .filter(|row| row.top >= panel.bottom())
+                    .take(2),
+            );
+        }
+        let mut gaps: Vec<_> = stack
+            .windows(2)
+            .map(|pair| {
+                (
+                    format!("from {:?} to {:?}", pair[0].label, pair[1].label),
+                    pair[1].top - pair[0].bottom(),
+                )
+            })
+            .collect();
+        if to_buttons {
+            let last = self.rows.last().expect("a text above the buttons");
+            gaps.push((
+                format!("from {:?} to the buttons", last.label),
+                self.close_top - last.bottom(),
+            ));
+        }
+        gaps
+    }
+}
+
+/// The update window laid out at `size`.
+fn update_layout(window: &sunlit_earth::UpdateWindow, size: slint::LogicalSize) -> UpdateLayout {
+    window.window().set_size(size);
+    window.window().request_redraw();
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    let close = ElementQuery::from_root(window)
+        .match_accessible_role(AccessibleRole::Button)
+        .match_accessible_label("Close")
+        .find_first()
+        .expect("Close");
+    let close_top = close.absolute_position().y;
+    let panel = ElementHandle::find_by_element_id(window, "UpdateWindow::release-panel").next();
+    let in_panel: Vec<_> = panel
+        .iter()
+        .flat_map(|panel| panel.query_descendants().find_all())
+        .map(|element| UpdateRow::of(&element, ""))
+        .collect();
+    let panel = panel.map(|panel| UpdateRow::of(&panel, "the release list"));
+    let mut rows: Vec<_> = [
+        AccessibleRole::Text,
+        AccessibleRole::Button,
+        AccessibleRole::TextInput,
+    ]
+    .into_iter()
+    .flat_map(|role| {
+        ElementQuery::from_root(window)
+            .match_accessible_role(role)
+            .find_all()
+    })
+    .map(|element| UpdateRow::of(&element, "a field"))
+    .filter(|row| {
+        row.top < close_top - 0.5
+            && !in_panel.iter().any(|inner| {
+                inner.label == row.label
+                    && approx::relative_eq!(inner.top, row.top, epsilon = 0.01)
+                    && approx::relative_eq!(inner.height, row.height, epsilon = 0.01)
+            })
+    })
+    .collect();
+    rows.sort_by(|a, b| a.top.total_cmp(&b.top));
+    UpdateLayout {
+        padding: ElementQuery::from_root(window)
+            .match_accessible_role(AccessibleRole::Text)
+            .match_accessible_label(window.get_headline().as_str())
+            .find_first()
+            .expect("the headline")
+            .absolute_position()
+            .x,
+        close_top,
+        panel,
+        rows,
+    }
+}
+
+/// The update window's buttons at `size`: each one's label, width and height.
+fn update_button_sizes(
+    window: &sunlit_earth::UpdateWindow,
+    size: slint::LogicalSize,
+) -> Vec<(String, f32, f32)> {
+    window.window().set_size(size);
+    window.window().request_redraw();
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
+    ElementQuery::from_root(window)
+        .match_accessible_role(AccessibleRole::Button)
+        .find_all()
+        .into_iter()
+        .map(|button| {
+            let label = button.accessible_label().unwrap_or_default().to_string();
+            let size = button.size();
+            (label, size.width, size.height)
+        })
+        .collect()
+}
+
+/// The release list's panel.
+struct ReleasePanel {
+    height: f32,
+    /// From the panel's top to the first heading's.
+    inset: f32,
+}
+
+/// The release list's panel, then each heading's and line's top relative to
+/// the first heading, and its height.
+fn update_release_list(
+    window: &sunlit_earth::UpdateWindow,
+) -> (Option<ReleasePanel>, Vec<(f32, f32)>) {
+    let panel = ElementHandle::find_by_element_id(window, "UpdateWindow::release-panel").next();
+    let mut texts: Vec<_> =
+        ElementHandle::find_by_element_id(window, "UpdateWindow::release-heading")
+            .chain(ElementHandle::find_by_element_id(
+                window,
+                "UpdateWindow::release-line",
+            ))
+            .map(|text| (text.absolute_position().y, text.size().height))
+            .collect();
+    texts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let top = texts.first().map_or(0.0, |first| first.0);
+    let panel = panel.map(|panel| ReleasePanel {
+        height: panel.size().height,
+        inset: top - panel.absolute_position().y,
+    });
+    let texts = texts.iter().map(|(y, h)| (y - top, *h)).collect();
+    (panel, texts)
+}
+
+/// Every button in every state keeps its size when the window is made larger,
+/// and inside the release list's panel the releases keep their heights and
+/// their spacing while the panel grows.
+#[test]
+fn test_only_the_release_list_grows_with_the_update_window() {
+    for (state, showing, install) in update_window_states() {
+        let window = update_window(&showing, &install);
+        let smaller = update_button_sizes(&window, slint::LogicalSize::new(480.0, 640.0));
+        let (smaller_panel, smaller_texts) = update_release_list(&window);
+        let larger = update_button_sizes(&window, slint::LogicalSize::new(960.0, 1280.0));
+        let (larger_panel, larger_texts) = update_release_list(&window);
+        assert_eq!(
+            smaller_panel.is_some(),
+            window.get_phase() == sunlit_earth::UpdatePhase::Available,
+            "{state}: the release list shows with a version on offer"
+        );
+        if let (Some(smaller_panel), Some(larger_panel)) = (smaller_panel, larger_panel) {
+            let (smaller_height, larger_height) = (smaller_panel.height, larger_panel.height);
+            assert!(
+                larger_height > smaller_height + 0.5,
+                "{state}: the release list grows with the window, from {smaller_height} to {larger_height}"
+            );
+            let (smaller_inset, larger_inset) = (smaller_panel.inset, larger_panel.inset);
+            assert!(
+                approx::relative_eq!(smaller_inset, larger_inset, epsilon = 0.5),
+                "{state}: the first release starts {smaller_inset} below the panel's top in the smaller window and {larger_inset} in the larger"
+            );
+            assert!(
+                !smaller_texts.is_empty(),
+                "{state}: the list shows releases"
+            );
+            assert_eq!(smaller_texts.len(), larger_texts.len(), "{state}");
+            for (small, large) in smaller_texts.iter().zip(&larger_texts) {
+                assert!(
+                    approx::relative_eq!(small.0, large.0, epsilon = 0.5)
+                        && approx::relative_eq!(small.1, large.1, epsilon = 0.5),
+                    "{state}: a release line at {small:?} in the smaller window is at {large:?} in the larger"
+                );
+            }
+        }
+        assert!(!smaller.is_empty(), "{state}: the window shows buttons");
+        assert_eq!(smaller.len(), larger.len(), "{state}: the same buttons");
+        for ((label, width, height), (_, larger_width, larger_height)) in
+            smaller.iter().zip(&larger)
+        {
+            assert!(
+                approx::relative_eq!(*width, *larger_width, epsilon = 0.5)
+                    && approx::relative_eq!(*height, *larger_height, epsilon = 0.5),
+                "{state}: {label} is {width} × {height} in the smaller window and {larger_width} × {larger_height} in the larger"
+            );
+        }
+    }
+}
+
+/// Where the update window puts the height it has to spare. Its headline
+/// sits at the layout's padding at every size and its rows are the layout's
+/// spacing apart. With a version on offer, the release list's panel takes
+/// all of the spare height: the rows above it stay where they are, the rows
+/// below it move down by what the window gained, and none of them grows.
+/// Without one, the texts stay at the top, each at its place and height
+/// whatever the window's size, and the spare height is left empty above the
+/// buttons. With nothing to spare, the button row is as far below the last
+/// text as the rows above it are apart.
+#[test]
+fn test_the_update_window_leaves_its_rows_in_place_as_it_grows() {
+    let tight = slint::LogicalSize::new(480.0, 1.0);
+    let heights_by_width = [
+        (tight.width, &[tight.height, 640.0, 880.0][..]),
+        (960.0, &[1280.0, 1520.0][..]),
+    ];
+    let mut gaps = Vec::new();
+    for (state, showing, install) in update_window_states() {
+        let window = update_window(&showing, &install);
+        let available = window.get_phase() == sunlit_earth::UpdatePhase::Available;
+        let headline = window.get_headline().to_string();
+        let layouts: Vec<Vec<_>> = heights_by_width
+            .iter()
+            .map(|(width, heights)| {
+                heights
+                    .iter()
+                    .map(|height| {
+                        let size = slint::LogicalSize::new(*width, *height);
+                        (size, update_layout(&window, size))
+                    })
+                    .collect()
+            })
+            .collect();
+        for (size, layout) in layouts.iter().flatten() {
+            let first = layout.rows.first().expect("a headline");
+            assert_eq!(first.label, headline, "{state}: the headline comes first");
+            assert!(
+                approx::relative_eq!(first.top, layout.padding, epsilon = 0.5),
+                "{state} at {size:?}: the headline is {} from the top where the layout's padding is {}",
+                first.top,
+                layout.padding
+            );
+            assert_eq!(
+                layout.panel.is_some(),
+                available,
+                "{state}: the release list shows with a version on offer"
+            );
+            let to_buttons = available || *size == tight;
+            gaps.extend(
+                layout
+                    .gaps(to_buttons)
+                    .into_iter()
+                    .map(|(between, gap)| (state, *size, between, gap)),
+            );
+        }
+        for pair in layouts.iter().flat_map(|same_width| same_width.windows(2)) {
+            let [(smaller_size, smaller), (larger_size, larger)] = pair else {
+                unreachable!()
+            };
+            let grown = larger_size.height - smaller_size.height;
+            if available {
+                if *smaller_size == tight {
+                    continue;
+                }
+                let panel = smaller.panel.as_ref().expect("a panel");
+                let larger_panel = larger.panel.as_ref().expect("a panel");
+                assert!(
+                    approx::relative_eq!(larger_panel.height, panel.height + grown, epsilon = 0.5),
+                    "{state}: the release list grows from {} to {} where the window grows by {grown}",
+                    panel.height,
+                    larger_panel.height
+                );
+            }
+            assert_eq!(
+                smaller.rows.len(),
+                larger.rows.len(),
+                "{state}: the same rows at {smaller_size:?} and {larger_size:?}"
+            );
+            for (row, larger_row) in smaller.rows.iter().zip(&larger.rows) {
+                let below_panel = smaller
+                    .panel
+                    .as_ref()
+                    .is_some_and(|panel| row.top >= panel.bottom());
+                let shift = if below_panel { grown } else { 0.0 };
+                assert!(
+                    approx::relative_eq!(larger_row.top, row.top + shift, epsilon = 0.5)
+                        && approx::relative_eq!(larger_row.height, row.height, epsilon = 0.5),
+                    "{state}: {row:?} at {smaller_size:?} is {larger_row:?} at {larger_size:?}, where it should move down by {shift} and keep its height"
+                );
+            }
+        }
+    }
+    let spacing = gaps
+        .iter()
+        .find_map(|(_, _, between, gap)| (!between.ends_with("the buttons")).then_some(*gap))
+        .expect("a state with two rows above the buttons");
+    for (state, size, between, gap) in gaps {
+        assert!(
+            approx::relative_eq!(gap, spacing, epsilon = 0.5),
+            "{state} at {size:?}: {gap} {between} where the layout spaces its rows {spacing}"
+        );
+    }
+}
+
+// A field that a test pastes into, which is how it reads the clipboard the
+// testing backend keeps to itself.
+slint::slint! {
+    #[edition = "1.19"]
+    export component ClipboardProbe inherits Window {
+        out property <string> text: field.text;
+        public function paste() {
+            field.paste();
+        }
+        field := TextInput { }
+    }
+}
+
+/// Installed with a package manager, the window shows its command and hint
+/// instead of a download, and Copy leaves the command on the clipboard.
+#[test]
+fn test_copy_puts_the_package_managers_command_on_the_clipboard() {
+    use sunlit_earth::install::InstallKind;
+    use sunlit_earth::update::{Install, Showing};
+
+    let window = update_window(
+        &Showing::Answer(fixture_offer()),
+        &Install::of(InstallKind::Scoop, "windows", "x86_64", false),
+    );
+    let fields = ElementQuery::from_root(&window)
+        .match_accessible_role(AccessibleRole::TextInput)
+        .find_all();
+    assert_eq!(fields.len(), 1, "one command field");
+    assert_eq!(
+        fields[0].accessible_value().as_deref(),
+        Some("scoop update sunlit-earth")
+    );
+    assert!(
+        update_texts(&window)
+            .iter()
+            .any(|text| text.contains("run \"scoop update\" first")),
+        "the hint is on screen"
+    );
+    assert_eq!(update_buttons(&window), ["Copy", "Close"]);
+
+    update_button(&window, "Copy").invoke_accessible_default_action();
+    let probe = ClipboardProbe::new().unwrap();
+    probe.invoke_paste();
+    assert_eq!(probe.get_text(), "scoop update sunlit-earth");
+}

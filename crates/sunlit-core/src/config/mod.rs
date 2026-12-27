@@ -390,6 +390,16 @@ pub struct AppConfig {
     // Auto-refresh (wallpaper scheduler)
     pub auto_refresh_enabled: bool,
     pub auto_refresh_interval_minutes: u32,
+    /// Whether an automatic refresh waits while another application covers
+    /// the desktop, full screen or borderless. No control until there is a
+    /// settings window; read at startup.
+    pub auto_refresh_skip_fullscreen: bool,
+
+    // Updates
+    /// Whether the app asks for the release file once a day. Help > Check for
+    /// Updates… works either way. No control in the window until there is a
+    /// settings window, so a line in the file turns it off.
+    pub update_check_enabled: bool,
 
     // Displays
     /// How this session's monitors relate to each other.
@@ -556,6 +566,8 @@ impl Default for AppConfig {
             night_saturation: 0.85,
             auto_refresh_enabled: false,
             auto_refresh_interval_minutes: 5,
+            auto_refresh_skip_fullscreen: true,
+            update_check_enabled: true,
             display_mode: DisplayMode::default(),
             anchor_monitor: String::new(),
             scene_time: SceneTime::Live,
@@ -576,25 +588,9 @@ impl Default for AppConfig {
     }
 }
 
-/// Environment variable overriding the config file location.
-const ENV_CONFIG: &str = "SUNLIT_EARTH_CONFIG";
-
-/// Returns the path to the config file.
-///
-/// On Windows this resolves to `%LOCALAPPDATA%\SunlitEarth\config.toml`.
-/// `SUNLIT_EARTH_CONFIG` overrides the location so tests do not read or write
-/// the developer's real settings. Returns `None` if the platform's local data
-/// directory cannot be determined.
+/// The config file, as [`crate::user_state::config_file`] resolves it.
 pub(crate) fn config_path() -> Option<PathBuf> {
-    config_path_from(crate::env_override(ENV_CONFIG).as_deref())
-}
-
-/// Resolve the config file path from an optional environment override.
-fn config_path_from(env_path: Option<&str>) -> Option<PathBuf> {
-    match env_path {
-        Some(path) => Some(PathBuf::from(path)),
-        None => Some(crate::app_data_dir()?.join("config.toml")),
-    }
+    crate::user_state::config_file()
 }
 
 /// Load the app configuration from the standard path.
@@ -693,10 +689,7 @@ fn load_and_upgrade(path: &Path) -> AppConfig {
 /// Where the original of a file migrated from `version` is kept:
 /// `config.toml` becomes `config.v0.toml`.
 fn backup_path(path: &Path, version: u32) -> PathBuf {
-    let mut name = path
-        .file_stem()
-        .map(OsStr::to_os_string)
-        .unwrap_or_default();
+    let mut name = path.file_stem().map_or_default(OsStr::to_os_string);
     name.push(format!(".v{version}"));
     if let Some(extension) = path.extension() {
         name.push(".");
@@ -775,26 +768,26 @@ mod tests {
     // --- config_path resolution ---
 
     #[test]
-    fn config_path_with_override_uses_that_file() {
-        let path =
-            config_path_from(Some("C:/tmp/sunlit/custom.toml")).expect("override should resolve");
-        assert_eq!(path, PathBuf::from("C:/tmp/sunlit/custom.toml"));
+    fn the_config_file_saved_and_loaded_is_the_one_user_state_names() {
+        let dir = ScratchDir::new("config_user_state");
+        let _guard = crate::user_state::scratch_for_this_thread(dir.path());
+        let path = config_path().expect("a scratch folder resolves");
+        assert_eq!(Some(path.clone()), crate::user_state::config_file());
+        assert!(path.starts_with(dir.path()), "{}", path.display());
+
+        let config = AppConfig {
+            window_x: Some(17),
+            ..AppConfig::default()
+        };
+        save_config(&config);
+        assert!(path.is_file(), "save_config wrote {}", path.display());
+        assert_eq!(load_config().window_x, Some(17));
     }
 
     #[test]
-    fn config_path_without_override_uses_app_folder() {
-        if let Some(path) = config_path_from(None) {
-            assert!(
-                path.ends_with("config.toml"),
-                "unexpected path: {}",
-                path.display()
-            );
-            assert!(
-                path.parent().is_some_and(|p| p.ends_with("SunlitEarth")),
-                "expected the app folder, got {}",
-                path.display()
-            );
-        }
+    #[should_panic(expected = "has not claimed user state")]
+    fn the_config_file_is_refused_to_a_test_without_a_scratch_folder() {
+        let _ = load_config();
     }
 
     // --- AppConfig defaults and serde ---
@@ -967,6 +960,8 @@ mod tests {
             anchor_monitor: "DP-2".to_owned(),
             auto_refresh_enabled: true,
             auto_refresh_interval_minutes: 15,
+            auto_refresh_skip_fullscreen: false,
+            update_check_enabled: false,
             scene_time: SceneTime::fixed(time::macros::datetime!(2030-03-17 14:30 UTC)),
             overlays_hidden: true,
             time_zone: TimeZoneChoice::Utc,
@@ -1218,6 +1213,8 @@ sky_fov = 111.0
             anchor_monitor: "DP-2".to_owned(),
             auto_refresh_enabled: true,
             auto_refresh_interval_minutes: 10,
+            auto_refresh_skip_fullscreen: false,
+            update_check_enabled: false,
             scene_time: SceneTime::fixed(time::macros::datetime!(2020-07-18 08:15:30.25 UTC)),
             overlays_hidden: true,
             time_zone: TimeZoneChoice::Utc,

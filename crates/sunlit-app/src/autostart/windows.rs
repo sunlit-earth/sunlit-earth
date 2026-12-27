@@ -151,6 +151,7 @@ impl Location {
     /// The keys Windows reads at logon.
     #[must_use]
     pub fn system() -> Self {
+        sunlit_core::user_state::require("the startup entry in the registry");
         Self {
             run_key: r"Software\Microsoft\Windows\CurrentVersion\Run".to_owned(),
             approved_key: r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
@@ -264,7 +265,9 @@ pub(crate) mod registry {
     pub(crate) fn read_string(key: &str, value: &str) -> Result<Option<String>, String> {
         Ok(read_bytes(key, value, RRF_RT_REG_SZ)?.map(|bytes| {
             let units: Vec<u16> = bytes
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
                 .take_while(|&unit| unit != 0)
                 .collect();

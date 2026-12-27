@@ -428,8 +428,10 @@ fn readme(platform: Platform, sources: &Sources) -> Item {
 /// the one candidate this layout needed adding.
 ///
 /// `CFBundleShortVersionString` is what a user is shown, so the version is
-/// substituted here rather than left to a build step. The prerelease suffix
-/// goes in as it is.
+/// substituted here rather than left to a build step. Apple allows digits and
+/// periods only in both version keys, so a prerelease or build suffix is cut:
+/// `0.6.0-beta.1` goes in as `0.6.0`. Nothing compares the keys; the update
+/// check compares the version compiled into the binary.
 pub fn app_layout(sources: &Sources, version: &str) -> Result<Vec<Item>, String> {
     let template_path = sources.repo.join(INFO_PLIST);
     let template = std::fs::read_to_string(&template_path)
@@ -441,7 +443,8 @@ pub fn app_layout(sources: &Sources, version: &str) -> Result<Vec<Item>, String>
             template_path.display()
         ));
     }
-    let plist = template.replace(VERSION_PLACEHOLDER, version);
+    let numeric = version.split(['-', '+']).next().unwrap_or(version);
+    let plist = template.replace(VERSION_PLACEHOLDER, numeric);
 
     let resources = "Contents/Resources";
     let mut items = vec![
@@ -675,6 +678,9 @@ fn write_zip(root: &Path, name: &str, items: &[Item], output: &Path) -> Result<(
             // it does not, which is the whole reason the mode question belongs
             // to the tarball instead.
             .unix_permissions(if item.executable { 0o755 } else { 0o644 })
+            // zip records the writing host's system otherwise, and a reader
+            // takes Unix modes only from an entry that says it is Unix's.
+            .system(zip::System::Unix)
             // A release binary is under the four-gigabyte mark by two orders of
             // magnitude, so this is about the header the reader gets rather
             // than about the size.
@@ -753,8 +759,12 @@ pub fn read_back(format: Format, archive: &Path) -> Result<Vec<Archived>, String
                 if entry.is_dir() {
                     continue;
                 }
+                let path = entry
+                    .name()
+                    .map_err(|e| format!("entry {index} of the zip has no readable name: {e}"))?
+                    .into_owned();
                 out.push(Archived {
-                    path: entry.name().to_owned(),
+                    path,
                     bytes: entry.size(),
                     mode: None,
                 });
@@ -1328,7 +1338,12 @@ fn render_comparison(runner: &dyn Runner, exe: &Path, work: &Path) -> Result<f64
             SMOKE_HEIGHT.to_string(),
         ]
     };
-    let base = || Cmd::new(exe.to_string_lossy().into_owned()).cwd(work);
+    let state = work.join("state");
+    let base = || {
+        Cmd::new(exe.to_string_lossy().into_owned())
+            .cwd(work)
+            .env("SUNLIT_EARTH_DATA_DIR", state.to_string_lossy())
+    };
     at(base().arg("--version"))?;
 
     let grid = work.join(GRID_FILE);
@@ -1381,7 +1396,7 @@ fn record(
         dirty: git.dirty,
         built_utc: util::format_unix_utc(util::now_unix()),
         duration_secs: started.elapsed().as_secs(),
-        channel: toolchain::read(repo).map(|t| t.channel).unwrap_or_default(),
+        channel: toolchain::read(repo).map_or_default(|t| t.channel),
         toolchain: host_toolchain(runner),
         verified_in: verified.then(|| hosted.runner_image.clone()),
         builder: Builder::Hosted(hosted),
@@ -1427,8 +1442,7 @@ fn host_toolchain(runner: &dyn Runner) -> String {
             .capture(&Cmd::new(program).arg(arg))
             .ok()
             .filter(crate::runner::CommandOutput::success)
-            .map(|out| out.stdout.trim().to_owned())
-            .unwrap_or_default()
+            .map_or_default(|out| out.stdout.trim().to_owned())
     };
     format!("{}\n{}", ask("rustc", "-vV"), ask("cargo", "-V"))
         .trim()
@@ -1848,12 +1862,13 @@ mod tests {
         let mut checked = 0;
         for index in 0..zip.len() {
             let entry = zip.by_index(index).expect("an entry");
-            let expected = if stored(entry.name()) {
+            let name = entry.name().expect("a readable name").into_owned();
+            let expected = if stored(&name) {
                 zip::CompressionMethod::Stored
             } else {
                 zip::CompressionMethod::Deflated
             };
-            assert_eq!(entry.compression(), expected, "{}", entry.name());
+            assert_eq!(entry.compression(), expected, "{name}");
             checked += 1;
         }
         assert_eq!(checked, items.len());
@@ -1914,7 +1929,7 @@ mod tests {
         assert_eq!(Platform::MacOs.slug(), "macos");
         assert_eq!(Platform::MacOs.to_string(), "macos");
         for platform in Platform::ALL {
-            assert!(!platform.slug().is_empty());
+            assert_ne!(platform.slug(), "");
         }
         for target in Target::ALL {
             assert_eq!(Platform::from(target).slug(), target.slug());
@@ -1982,7 +1997,7 @@ mod tests {
     #[test]
     fn a_hosted_record_never_links_to_a_run_it_does_not_have() {
         let hosted = hosted_info();
-        assert!(!hosted.runner_image.is_empty());
+        assert_ne!(hosted.runner_image, "");
         assert!(
             hosted.run_url.is_none() || hosted.run_id.is_some(),
             "{hosted:?}"
@@ -2038,9 +2053,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// `CFBundleShortVersionString` is what a user is shown and what an updater
-    /// would compare, so a bundle whose plist still said `@VERSION@` would be a
-    /// release nobody could name.
+    /// `CFBundleShortVersionString` is what a user is shown, so a bundle whose
+    /// plist still said `@VERSION@` would be a release nobody could name. Both
+    /// keys take digits and periods only, so a prerelease goes in without its
+    /// suffix.
     #[test]
     fn the_plist_carries_the_version_and_the_identity_that_never_changes() {
         let dir = scratch("app_plist");
@@ -2061,7 +2077,8 @@ mod tests {
             );
         };
         let text = String::from_utf8(bytes.clone()).expect("the plist is text");
-        assert!(text.contains("0.1.0-beta.4"), "{text}");
+        assert_eq!(text.matches("<string>0.1.0</string>").count(), 2, "{text}");
+        assert!(!text.contains("beta"), "{text}");
         assert!(!text.contains(VERSION_PLACEHOLDER), "{text}");
 
         // The real template, not the fabricated one: the identifier can never

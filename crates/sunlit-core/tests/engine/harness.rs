@@ -115,7 +115,6 @@ pub(crate) struct Framed {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) short_edge: f32,
-    pub(crate) screen: Option<(u32, u32)>,
 }
 
 pub(crate) struct Harness {
@@ -266,7 +265,6 @@ impl Harness {
                 width,
                 height,
                 short_edge,
-                screen,
                 ..
             } = event
             {
@@ -275,7 +273,6 @@ impl Harness {
                     width,
                     height,
                     short_edge,
-                    screen,
                 };
             }
         }
@@ -375,6 +372,8 @@ impl Harness {
 /// A frame is "lit" when at least one pixel is clearly brighter than the
 /// clear color (which is near-black).
 pub(crate) fn has_lit_pixels(rgba: &[u8]) -> bool {
-    rgba.chunks_exact(4)
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
         .any(|px| px[0] > 40 || px[1] > 40 || px[2] > 40)
 }

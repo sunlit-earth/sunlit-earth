@@ -16,6 +16,7 @@ export { MonitorTile, AboutBlock, ColorText, ParsedColor } from "widgets.slint";
 export { AboutWindow } from "about.slint";
 export { Links } from "links.slint";
 export { OlderVersionWindow } from "older-version.slint";
+export { UpdateWindow, UpdateRelease, UpdatePhase } from "update.slint";
 export { TrayIcon } from "tray.slint";
 export { CameraStick, CameraReset } from "overlays/camera-panel.slint";
 export { OverlayHints, OverlayStyle } from "overlays/common.slint";
@@ -211,16 +212,13 @@ export component MainWindow inherits Window {
 
     in property <string> version;
     in property <image> rendered-image;
-    // How the frame in `rendered-image` was framed: its size in pixels, the
-    // short edge the settings are measured on there, and the anchor screen it
-    // was framed for, zero for none known. They travel with the frame, so
-    // what follows them follows the frame shown, the old one shown scaled
-    // while a resize settles included.
+    // How the frame in `rendered-image` was framed: its size in pixels and
+    // the short edge the settings are measured on there. They travel with the
+    // frame, so what follows them follows the frame shown, the old one shown
+    // scaled while a resize settles included.
     in property <int> frame-width;
     in property <int> frame-height;
     in property <float> frame-short-edge;
-    in property <int> frame-screen-width;
-    in property <int> frame-screen-height;
     // How large one of the frame's pixels is shown: as `cover` would, or,
     // after leaving full screen until the windowed frame comes, so that the
     // short edges meet and the Earth stays the size it was.
@@ -237,9 +235,10 @@ export component MainWindow inherits Window {
     // rather than a setting.
     in-out property <bool> guides-shown: false;
     out property <bool> guides-visible: root.guides-shown && !root.overlays-hidden && !root.idle-gone;
-    out property <FrameGuide> guide-screen: frame-guides.screen;
     out property <FrameGuide> guide-wide: frame-guides.wide;
     out property <FrameGuide> guide-classic: frame-guides.classic;
+    out property <FrameGuide> guide-center: frame-guides.center;
+    out property <length> guide-wide-segment-width: frame-guides.wide-segment-width;
     in property <string> renderer-info: "Initializing...";
     in property <[string]> aa-options: ["None", "MSAA 4\u{d7}"];
     in-out property <int> aa-index;
@@ -361,6 +360,13 @@ export component MainWindow inherits Window {
     callback open-data-folder();
     // The camera panel's three resets at once: north up, the look, the frame.
     callback reset-camera();
+    // The View menu's Controls check outside macOS. A checkable item flips its
+    // own `checked` before `activated` runs, so it needs a two-way binding to
+    // keep following H and the buttons over the preview; these two handlers
+    // are that binding for the inverse of `overlays-hidden`.
+    out property <bool> controls-shown: !root.overlays-hidden;
+    changed overlays-hidden => { root.controls-shown = !root.overlays-hidden; }
+    changed controls-shown => { root.overlays-hidden = !root.controls-shown; }
 
     // Full screen is the window's own `full-screen`, which the system may
     // also set, macOS's green button above all. Session state like the frame
@@ -716,8 +722,20 @@ export component MainWindow inherits Window {
     // converted at the current instant, so the view does not jump.
     callback camera-frame-toggled();
     callback show-about();
+    // Help > Check for Updates…: open the update window and check.
+    callback check-for-updates();
+    // The banner's Details: open the update window as it is.
+    callback show-update();
+    // The banner's close button.
+    callback dismiss-update-banner();
+    // The version the banner offers, empty while it is hidden.
+    in property <string> update-banner-version;
 
     in-out property <bool> auto-refresh-enabled;
+    // Why the auto-refresh is waiting, such as "vlc is in full screen", and
+    // empty while it is not.
+    in property <string> auto-refresh-pause-reason;
+    property <bool> auto-refresh-paused: root.auto-refresh-enabled && root.auto-refresh-pause-reason != "";
     in-out property <float> auto-refresh-interval;
     // The settled change: the schedule is updated and the config is written.
     callback auto-refresh-changed();
@@ -823,9 +841,10 @@ export component MainWindow inherits Window {
                     root.close-window();
                 }
             }
-            // macOS has Quit, with Command + Q, in the App menu Slint builds.
-            if Platform.os != OperatingSystemType.macos : MenuItem {
-                title: "Quit";
+            // On macOS Slint moves the roles quit and about into the App menu.
+            MenuItem {
+                title: Platform.os == OperatingSystemType.macos ? "Quit Sunlit Earth" : "Quit";
+                role: quit;
                 shortcut: @keys(Control + Q);
                 activated => {
                     root.leave-export-sheet();
@@ -843,24 +862,43 @@ export component MainWindow inherits Window {
                 }
             }
             MenuSeparator {}
-            // Nothing in the menu may read a property that changes: Slint
-            // 1.18 rebuilds the whole native menu on any such change, and on
-            // Windows the rebuild flashes the preview white.
-            MenuItem {
+            // On macOS nothing in View may read a property that changes. Slint
+            // replaces a changed entry by its index, and AppKit's own items in
+            // the menu titled View make that index point at the wrong native
+            // item, so the entry is duplicated. Hence plain toggles there.
+            if Platform.os != OperatingSystemType.macos : MenuItem {
+                title: "Controls";
+                checkable: true;
+                checked <=> root.controls-shown;
+                activated => { root.leave-export-sheet(); }
+            }
+            if Platform.os != OperatingSystemType.macos : MenuItem {
+                title: "Frame Guides";
+                checkable: true;
+                checked <=> root.guides-shown;
+                activated => { root.leave-export-sheet(); }
+            }
+            if Platform.os != OperatingSystemType.macos : MenuItem {
+                title: "Pin Time Bar";
+                checkable: true;
+                checked <=> root.time-bar-pinned;
+                activated => { root.leave-export-sheet(); }
+            }
+            if Platform.os == OperatingSystemType.macos : MenuItem {
                 title: "Toggle Controls";
                 activated => {
                     root.leave-export-sheet();
                     root.overlays-hidden = !root.overlays-hidden;
                 }
             }
-            MenuItem {
+            if Platform.os == OperatingSystemType.macos : MenuItem {
                 title: "Toggle Frame Guides";
                 activated => {
                     root.leave-export-sheet();
                     root.guides-shown = !root.guides-shown;
                 }
             }
-            MenuItem {
+            if Platform.os == OperatingSystemType.macos : MenuItem {
                 title: "Toggle Time Bar Pin";
                 activated => {
                     root.leave-export-sheet();
@@ -913,7 +951,15 @@ export component MainWindow inherits Window {
             }
             MenuSeparator {}
             MenuItem {
+                title: "Check for Updates…";
+                activated => {
+                    root.leave-export-sheet();
+                    root.check-for-updates();
+                }
+            }
+            MenuItem {
                 title: "About Sunlit Earth";
+                role: about;
                 activated => {
                     root.leave-export-sheet();
                     root.show-about();
@@ -983,7 +1029,10 @@ export component MainWindow inherits Window {
 
                     SettingCheck {
                         text: "Auto-refresh wallpaper";
-                        hint: "Set the wallpaper again on a timer, so the sunlit half of the globe keeps up with the real one.";
+                        note: root.auto-refresh-paused ? "Paused" : "";
+                        hint: root.auto-refresh-paused
+                            ? "Paused because " + root.auto-refresh-pause-reason + ". It carries on within 10 seconds of that ending. Refresh Now in the tray and Set as Wallpaper still work."
+                            : "Set the wallpaper again on a timer, so the sunlit half of the globe keeps up with the real one.";
                         checked <=> root.auto-refresh-enabled;
                         toggled => { root.auto-refresh-changed(); }
                     }
@@ -2426,6 +2475,50 @@ export component MainWindow inherits Window {
                 }
             }
 
+            if root.update-banner-version != "": Rectangle {
+                vertical-stretch: 0;
+                background: Palette.alternate-background;
+
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+
+                    update-banner-text := Text {
+                        text: "Version " + root.update-banner-version + " is available";
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+
+                    Button {
+                        text: "Details";
+                        clicked => { root.show-update(); }
+                    }
+
+                    Rectangle {
+                        width: 24px;
+                        border-radius: 4px;
+                        background: banner-close.pressed ? Palette.foreground.with-alpha(0.2)
+                            : banner-close.has-hover ? Palette.foreground.with-alpha(0.1)
+                            : transparent;
+
+                        Image {
+                            width: 12px;
+                            height: 12px;
+                            source: @image-url("icons/close.svg");
+                            colorize: Palette.foreground;
+                        }
+
+                        banner-close := TouchArea {
+                            accessible-role: button;
+                            accessible-label: "Dismiss";
+                            accessible-action-default => { root.dismiss-update-banner(); }
+                            clicked => { root.dismiss-update-banner(); }
+                        }
+                    }
+                }
+            }
+
             HorizontalLayout {
                 padding: 8px;
                 vertical-stretch: 0;
@@ -2479,8 +2572,6 @@ export component MainWindow inherits Window {
             opacity: root.idle-hidden ? 0 : 1;
             animate opacity { duration: root.idle-hidden ? root.idle-fade-out : 0ms; }
             short-edge: root.displayed-short-edge;
-            screen-width: root.frame-screen-width;
-            screen-height: root.frame-screen-height;
         }
 
         property <length> last-mouse-x;
@@ -2681,8 +2772,6 @@ export component MainWindow inherits Window {
                 // here or it would roll on after it was.
                 if down {
                     image-container.key-e = false;
-                }
-                if down && Platform.os != OperatingSystemType.macos {
                     image-container.key-q = false;
                 }
                 image-container.key-control = down;

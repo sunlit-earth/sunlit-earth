@@ -21,18 +21,17 @@ export component TrayIcon inherits SystemTrayIcon {
     // Whether the main window is on screen, which `window_state` reports.
     in property <bool> window-shown: false;
 
-    // None of Slint 1.18's tray backends draws `checked`, so the state is in
-    // the title. Slint rebuilds the menu when a property read while building
-    // it changes, so the titles follow the state on every platform.
-    out property <string> auto-refresh-title: (root.auto-refresh-enabled ? "✓ " : "") + "Auto-refresh";
-    out property <string> autostart-title: (root.autostart-on ? "✓ " : "") + "Start on login";
     out property <string> window-title: root.window-shown ? "Hide" : "Show";
+    // The version on offer, empty for none.
+    in property <string> update-version;
+    out property <string> update-title: root.update-version == "" ? "Check for Updates…" : "Update Available: " + root.update-version + "…";
 
     callback toggle-window();
     callback refresh-now();
     callback auto-refresh-toggled(bool);
     callback autostart-toggled(bool);
     callback open-url(url: string);
+    callback show-update();
     callback show-about();
     callback quit();
 
@@ -52,7 +51,7 @@ export component TrayIcon inherits SystemTrayIcon {
             activated => { root.refresh-now(); }
         }
         MenuItem {
-            title: root.auto-refresh-title;
+            title: "Auto-refresh";
             checkable: true;
             checked <=> root.auto-refresh-enabled;
             // `checked` is toggled by Slint before this fires, so it already
@@ -60,13 +59,17 @@ export component TrayIcon inherits SystemTrayIcon {
             activated => { root.auto-refresh-toggled(root.auto-refresh-enabled); }
         }
         MenuItem {
-            title: root.autostart-title;
+            title: "Start on login";
             enabled: root.autostart-available;
             checkable: true;
             checked <=> root.autostart-on;
             activated => { root.autostart-toggled(root.autostart-on); }
         }
         MenuSeparator {}
+        MenuItem {
+            title: root.update-title;
+            activated => { root.show-update(); }
+        }
         MenuItem {
             title: "Website";
             activated => { root.open-url(Links.website); }

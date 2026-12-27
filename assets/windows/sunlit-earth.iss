@@ -7,8 +7,10 @@
 
 ; What makes a later installer an upgrade of an earlier one. Never change it.
 #define AppGuid "3986C6C9-0ABF-402E-B404-A7225607BDC3"
+#define UninstallKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\{" + AppGuid + "}_is1"
 #define AppName "Sunlit Earth"
 #define AppExe "sunlit-earth.exe"
+#define Icons "..\icon\baked\hicolor"
 
 ; Names the app defines. A test in crates/sunlit-app/src/install.rs compares
 ; them with the app's constants.
@@ -49,20 +51,25 @@ UninstallDisplayName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
 SetupIconFile=..\icon\baked\sunlit-earth.ico
 WizardStyle=modern
+WizardSmallImageFile={#Icons}\64x64\apps\sunlit-earth.png,{#Icons}\128x128\apps\sunlit-earth.png,{#Icons}\256x256\apps\sunlit-earth.png
+WizardImageFile={#Icons}\256x256\apps\sunlit-earth.png
 Compression=lzma2/max
 SolidCompression=yes
 
 [Messages]
-SelectTasksLabel2=Setup will install [name] for your user account. Click Install to continue.
+WizardSelectTasks=Install {#AppName} {#AppVersion}
+SelectTasksDesc=Choose where you want to find the app.
+SelectTasksLabel2={#AppName} will be installed for your user account only. No administrator rights are needed.
 
 [Tasks]
+Name: "startmenuicon"; Description: "Create a &Start menu entry"
 Name: "desktopicon"; Description: "Create a &desktop icon"; Flags: unchecked
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; BeforeInstall: RememberShipped
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: startmenuicon
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
@@ -85,6 +92,7 @@ const
 var
   DeleteData: Boolean;
   Shipped: TStringList;
+  EarlierTasks: String;
 
 function FindWindowEx(Parent, After: HWND; ClassName: String; Title: HWND): HWND;
   external 'FindWindowExW@user32.dll stdcall';
@@ -107,6 +115,17 @@ function InitializeSetup: Boolean;
 begin
   Shipped := TStringList.Create;
   Result := True;
+end;
+
+{ The last page stretches its picture over a tall area, and the icon is square. }
+procedure InitializeWizard;
+var
+  Side: Integer;
+begin
+  with WizardForm.WizardBitmapImage2 do begin
+    Side := Width * 3 div 4;
+    SetBounds(Left + (Width - Side) div 2, Top + (Height - Side) div 2, Side, Side);
+  end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -282,12 +301,28 @@ begin
   end;
 end;
 
+{ Setup leaves a shortcut in place when its box is unticked in an upgrade. One it
+  never created is the user's own and stays. }
+procedure RemoveDeselectedShortcut(Task, Folder: String);
+begin
+  if (Pos(',' + Task + ',', ',' + EarlierTasks + ',') > 0) and not WizardIsTaskSelected(Task) then
+    DeleteFile(ExpandConstant(Folder + '\{#AppName}.lnk'));
+end;
+
 { Only once every file is in place, so that a failed upgrade takes nothing away
   from the version that was there. }
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then
-    RemoveStaleFiles(ExpandConstant('{app}\textures'));
+  case CurStep of
+    ssInstall:
+      RegQueryStringValue(HKCU, '{#UninstallKey}', 'Inno Setup: Selected Tasks', EarlierTasks);
+    ssPostInstall:
+      begin
+        RemoveStaleFiles(ExpandConstant('{app}\textures'));
+        RemoveDeselectedShortcut('startmenuicon', '{autoprograms}');
+        RemoveDeselectedShortcut('desktopicon', '{autodesktop}');
+      end;
+  end;
 end;
 
 function DataDir: String;

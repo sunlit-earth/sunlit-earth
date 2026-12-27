@@ -708,6 +708,10 @@ export component MainWindow inherits Window {
     in property <string> update-banner-version;
 
     in-out property <bool> auto-refresh-enabled;
+    // Why the auto-refresh is waiting, such as "vlc is in full screen", and
+    // empty while it is not.
+    in property <string> auto-refresh-pause-reason;
+    property <bool> auto-refresh-paused: root.auto-refresh-enabled && root.auto-refresh-pause-reason != "";
     in-out property <float> auto-refresh-interval;
     // The settled change: the schedule is updated and the config is written.
     callback auto-refresh-changed();
@@ -1001,7 +1005,10 @@ export component MainWindow inherits Window {
 
                     SettingCheck {
                         text: "Auto-refresh wallpaper";
-                        hint: "Set the wallpaper again on a timer, so the sunlit half of the globe keeps up with the real one.";
+                        note: root.auto-refresh-paused ? "Paused" : "";
+                        hint: root.auto-refresh-paused
+                            ? "Paused because " + root.auto-refresh-pause-reason + ". It carries on within 10 seconds of that ending. Refresh Now in the tray and Set as Wallpaper still work."
+                            : "Set the wallpaper again on a timer, so the sunlit half of the globe keeps up with the real one.";
                         checked <=> root.auto-refresh-enabled;
                         toggled => { root.auto-refresh-changed(); }
                     }

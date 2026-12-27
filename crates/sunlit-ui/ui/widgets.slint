@@ -524,6 +524,8 @@ export component SettingColor inherits Rectangle {
 export component SettingCheck inherits Rectangle {
     in property <string> text;
     in property <string> hint;
+    // A state shown in a badge after the text, and no badge while empty.
+    in property <string> note;
     in property <length> indent: 0px;
     in property <bool> enabled: true;
     in-out property <bool> checked;
@@ -540,9 +542,34 @@ export component SettingCheck inherits Rectangle {
         CheckBox {
             text: root.text;
             min-width: 0;
+            horizontal-stretch: root.note == "" ? 1 : 0;
             enabled: root.enabled;
             checked <=> root.checked;
             toggled => { root.toggled(); }
+        }
+
+        if root.note != "" : VerticalLayout {
+            alignment: center;
+            padding-left: 8px;
+            Rectangle {
+                border-radius: self.height / 2;
+                background: Palette.accent-background;
+
+                HorizontalLayout {
+                    padding: 2px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    Text {
+                        text: root.note;
+                        font-size: 11px;
+                        color: Palette.accent-foreground;
+                    }
+                }
+            }
+        }
+
+        if root.note != "" : Rectangle {
+            horizontal-stretch: 1;
         }
     }
 

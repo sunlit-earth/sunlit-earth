@@ -19,20 +19,25 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::params::SceneParams;
 use sunlit_core::scene::scene_time::SceneTime;
 
-/// Start an engine, one at a time.
+/// Start an engine through [`try_start_engine`], which has to work.
+pub(crate) fn start_engine(config: EngineConfig) -> EngineHandle {
+    try_start_engine(config).expect("the harness needs a working adapter")
+}
+
+/// Start an engine, one at a time, or say why it did not start.
 ///
 /// Two threads asking wgpu for an adapter at once make the GL backend fail on
 /// Linux. The start returns once the device is made, so the engines run side by
 /// side from there on, without debug labels on Linux, where an engine that
 /// stops could otherwise crash one that draws (`wgpu_init::without_labels`).
-pub(crate) fn start_engine(config: EngineConfig) -> EngineHandle {
+pub(crate) fn try_start_engine(config: EngineConfig) -> Result<EngineHandle, String> {
     static STARTING: Mutex<()> = Mutex::new(());
     static LABELS: Once = Once::new();
     let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
     if cfg!(target_os = "linux") {
         LABELS.call_once(sunlit_core::wgpu_init::without_labels);
     }
-    sunlit_core::engine::start(config).expect("the harness needs a working adapter")
+    sunlit_core::engine::start(config)
 }
 
 /// How long to wait for the engine to produce something before giving up.

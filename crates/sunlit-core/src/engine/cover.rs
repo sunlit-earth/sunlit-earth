@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info};
 
-use crate::cover::{CoverProbe, Coverage};
+use crate::cover::{Cover, CoverProbe, Coverage};
 
 /// How often a held publish asks the probe again.
 pub const COVER_RECHECK: Duration = Duration::from_secs(10);
@@ -47,16 +47,26 @@ pub(super) enum Release {
 
 /// A publish held back by a cover.
 struct Held {
+    /// What covered the desktop when the probe was last asked.
+    cover: Cover,
     since: Duration,
     recheck: Duration,
     /// Every automatic publish the hold stands for.
     holds: Vec<Automatic>,
 }
 
+/// What the probe last answered, kept current while a client shows whether
+/// the auto-refresh is paused.
+struct Watch {
+    cover: Option<Cover>,
+    next: Duration,
+}
+
 /// The probe and what it is holding.
 pub(super) struct CoverGate {
     probe: Arc<dyn CoverProbe>,
     held: Option<Held>,
+    watch: Option<Watch>,
     /// The reasons an unknown answer has already been logged at info level.
     unknown_reasons: HashSet<String>,
 }
@@ -66,7 +76,47 @@ impl CoverGate {
         Self {
             probe,
             held: None,
+            watch: None,
             unknown_reasons: HashSet::new(),
+        }
+    }
+
+    /// What an automatic publish waits for, or would wait for if it fell due
+    /// now as far as the watch knows.
+    pub(super) fn paused_by(&self) -> Option<&Cover> {
+        match (&self.held, &self.watch) {
+            (Some(held), _) => Some(&held.cover),
+            (None, Some(watch)) => watch.cover.as_ref(),
+            (None, None) => None,
+        }
+    }
+
+    /// Start or stop keeping [`Self::paused_by`] current between publishes.
+    /// Starting asks the probe at the next chance, a hold's recheck included,
+    /// and so does starting again.
+    pub(super) fn set_watching(&mut self, now: Duration, watching: bool) {
+        if !watching {
+            self.watch = None;
+            return;
+        }
+        match &mut self.watch {
+            Some(watch) => watch.next = now,
+            None => {
+                self.watch = Some(Watch {
+                    cover: None,
+                    next: now,
+                });
+            }
+        }
+        if let Some(held) = &mut self.held {
+            held.recheck = held.recheck.min(now);
+        }
+    }
+
+    /// Ask the probe for the watch when that is due. A hold asks for itself.
+    pub(super) fn keep_watch(&mut self, now: Duration) {
+        if self.held.is_none() && self.watch.as_ref().is_some_and(|watch| now >= watch.next) {
+            self.ask_at(now);
         }
     }
 
@@ -78,7 +128,7 @@ impl CoverGate {
             join(&mut held.holds, what);
             return false;
         }
-        match self.ask() {
+        match self.ask_at(now) {
             Coverage::Covered(cover) => {
                 info!(
                     %cover,
@@ -90,6 +140,7 @@ impl CoverGate {
                 let mut holds = Vec::new();
                 join(&mut holds, what);
                 self.held = Some(Held {
+                    cover,
                     since: now,
                     recheck: now + COVER_RECHECK,
                     holds,
@@ -127,10 +178,11 @@ impl CoverGate {
         if now < held.recheck {
             return None;
         }
-        let release = match self.ask() {
+        let release = match self.ask_at(now) {
             Coverage::Covered(cover) => {
                 debug!(%cover, "the desktop is still covered");
                 if let Some(held) = &mut self.held {
+                    held.cover = cover;
                     held.recheck = now + COVER_RECHECK;
                 }
                 return None;
@@ -181,6 +233,19 @@ impl CoverGate {
                 "{why}; the held wallpaper update goes out"
             );
         }
+    }
+
+    /// Ask the probe, and let the watch know the answer.
+    fn ask_at(&mut self, now: Duration) -> Coverage {
+        let coverage = self.ask();
+        if let Some(watch) = &mut self.watch {
+            watch.next = now + COVER_RECHECK;
+            watch.cover = match &coverage {
+                Coverage::Covered(cover) => Some(cover.clone()),
+                Coverage::Clear | Coverage::Unknown(_) => None,
+            };
+        }
+        coverage
     }
 
     fn ask(&mut self) -> Coverage {

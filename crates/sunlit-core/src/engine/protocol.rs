@@ -73,6 +73,14 @@ pub enum EngineCommand {
     },
     /// Turn the unattended wallpaper refresh on or off.
     SetAutoRefresh { enabled: bool, interval: Duration },
+    /// Make the wallpaper as if the auto-refresh fell due now, so it waits
+    /// for a cover, which `RenderWallpaperNow` does not. Nothing while the
+    /// auto-refresh is off.
+    AutoRefreshNow,
+    /// Keep `AutoRefreshPaused` current between refreshes, or stop: a client
+    /// shows it. On asks the probe at once, also when it was on already, and
+    /// then every [`COVER_RECHECK`](super::COVER_RECHECK).
+    WatchCover(bool),
     /// Replace the mode and the anchor a wallpaper is planned with.
     ///
     /// Not part of `UpdateParams` for the same reason `SetTextureResolution` is
@@ -202,6 +210,10 @@ pub enum EngineEvent {
     /// change. Carries the list the engine will plan its next wallpaper with,
     /// so a client showing the layout does not have to query for itself.
     MonitorsChanged(Vec<crate::display::Monitor>),
+    /// The auto-refresh is on and waits for this cover, or would if it fell
+    /// due now; `None` once it does not. Sent when that changes, the cover
+    /// included. Between refreshes it is known only under `WatchCover`.
+    AutoRefreshPaused(Option<crate::cover::Cover>),
     /// Loading-indicator text; empty when nothing is loading.
     Status(String),
     /// The cloud layer's first answer, sent once per engine: `drawn` when the

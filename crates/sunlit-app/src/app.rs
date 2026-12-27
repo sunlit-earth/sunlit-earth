@@ -412,7 +412,7 @@ fn run_app(cli: Cli, config: &AppConfig, instance: Option<Instance>) -> ExitCode
     );
     let about = crate::about::AboutController::default();
     about.register_main_window_callback(&window);
-    crate::window_state::register_main_window(&window);
+    crate::window_state::register_main_window(&window, &link);
     crate::window_state::register_other_window(about.visibility());
     crate::activation::register_version_notice(&window);
     crate::menu::wire(&window);
@@ -752,7 +752,7 @@ fn start_startup_refresh_timer(
         move || {
             if first_refresh.try_recv().is_ok() {
                 info!("auto-refresh: initial wallpaper update on startup");
-                engine_link.send(EngineCommand::RenderWallpaperNow);
+                engine_link.send(EngineCommand::AutoRefreshNow);
                 timer.stop();
             }
         },

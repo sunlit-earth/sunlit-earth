@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use sunlit_core::cover::{Cover, CoverProbe, Coverage, Signal};
 use sunlit_core::engine::clock::MockClock;
-use sunlit_core::engine::{COVER_RECHECK, DISPLAY_SETTLE, EngineCommand};
+use sunlit_core::engine::{COVER_RECHECK, DISPLAY_SETTLE, EngineCommand, EngineEvent};
 
 use crate::display_change::{CHANGE_TIMEOUT, NOTHING_HAPPENS_IN};
 use crate::harness::{Gpu, Harness, gpu};
@@ -96,6 +96,7 @@ fn start_covering() -> Covering {
 fn covering(_gpu: &Gpu) -> &'static Covering {
     let group = &*COVERING;
     group.harness.reset();
+    group.engine.send(EngineCommand::WatchCover(false));
     group.probe.answer(Coverage::Clear);
     group.sink.reset(two_screens());
     assert!(group.harness.publish().is_ok());
@@ -405,4 +406,139 @@ fn a_layout_change_held_with_the_refresh_survives_the_auto_refresh_going_off() {
     assert!(group.wait_for_publish().is_ok());
     std::thread::sleep(NOTHING_HAPPENS_IN);
     assert_eq!(published(group), 1, "the held republish went out once");
+}
+
+/// Every change of what pauses the auto-refresh that the engine has reported.
+fn paused_by(group: &Covering) -> Vec<Option<Cover>> {
+    group
+        .events
+        .try_iter()
+        .filter_map(|event| match event {
+            EngineEvent::AutoRefreshPaused(paused_by) => Some(paused_by),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn clients_hear_what_holds_the_refresh_once_and_when_it_ends() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.probe.cover();
+    let _ = paused_by(group);
+
+    advance(group, INTERVAL);
+    let reported = paused_by(group);
+    assert_eq!(reported.len(), 1, "{reported:?}");
+    let cover = reported[0].as_ref().expect("a hold");
+    assert_eq!(cover.application.as_deref(), Some("player"));
+
+    advance(group, COVER_RECHECK);
+    assert_eq!(paused_by(group), [], "the same cover is reported once");
+
+    let other = Cover {
+        application: Some("game".to_owned()),
+        ..cover.clone()
+    };
+    group.probe.answer(Coverage::Covered(other.clone()));
+    advance(group, COVER_RECHECK);
+    assert_eq!(paused_by(group), [Some(other)], "another cover took over");
+
+    group.probe.answer(Coverage::Clear);
+    advance(group, COVER_RECHECK);
+    assert_eq!(paused_by(group), [None]);
+}
+
+#[test]
+fn clients_hear_that_a_hold_ended_with_the_auto_refresh() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.probe.cover();
+    advance(group, INTERVAL);
+    let _ = paused_by(group);
+
+    group.engine.send(EngineCommand::SetAutoRefresh {
+        enabled: false,
+        interval: INTERVAL,
+    });
+    advance(group, Duration::ZERO);
+    assert_eq!(paused_by(group), [None]);
+}
+
+#[test]
+fn a_watched_cover_is_reported_before_a_refresh_falls_due() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.probe.cover();
+    advance(group, Duration::from_secs(1));
+    assert_eq!(group.probe.asked(), 0, "nobody watches");
+    let _ = paused_by(group);
+
+    group.engine.send(EngineCommand::WatchCover(true));
+    advance(group, Duration::ZERO);
+    assert!(matches!(paused_by(group)[..], [Some(_)]));
+    advance(group, Duration::from_secs(1));
+    assert_eq!(group.probe.asked(), 1, "asked once and not on every tick");
+
+    group.probe.answer(Coverage::Clear);
+    advance(group, COVER_RECHECK);
+    assert_eq!(paused_by(group), [None]);
+    assert_eq!(published(group), 0, "a watch publishes nothing");
+}
+
+#[test]
+fn watching_again_asks_at_once_and_releases_a_hold_that_is_over() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.probe.cover();
+    group.engine.send(EngineCommand::WatchCover(true));
+    advance(group, INTERVAL);
+    assert_eq!(published(group), 0);
+
+    group.probe.answer(Coverage::Clear);
+    group.engine.send(EngineCommand::WatchCover(true));
+    advance(group, Duration::ZERO);
+    assert!(group.wait_for_publish().is_ok());
+    assert_eq!(published(group), 1);
+}
+
+#[test]
+fn a_watch_asks_nothing_once_stopped_or_while_the_auto_refresh_is_off() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.engine.send(EngineCommand::SetAutoRefresh {
+        enabled: false,
+        interval: INTERVAL,
+    });
+    group.engine.send(EngineCommand::WatchCover(true));
+    advance(group, COVER_RECHECK);
+    assert_eq!(group.probe.asked(), 0, "there is no refresh to pause");
+
+    group.engine.send(EngineCommand::SetAutoRefresh {
+        enabled: true,
+        interval: INTERVAL,
+    });
+    group.engine.send(EngineCommand::WatchCover(false));
+    advance(group, COVER_RECHECK);
+    assert_eq!(group.probe.asked(), 0, "nobody watches");
+}
+
+#[test]
+fn an_auto_refresh_asked_for_now_waits_for_a_cover_and_goes_out_when_clear() {
+    let gpu = gpu();
+    let group = covering(&gpu);
+    group.probe.cover();
+    group.engine.send(EngineCommand::AutoRefreshNow);
+    advance(group, Duration::ZERO);
+    assert_eq!(group.probe.asked(), 1);
+    assert_eq!(published(group), 0, "a covered desktop holds it");
+
+    group.probe.answer(Coverage::Clear);
+    advance(group, COVER_RECHECK);
+    assert!(group.wait_for_publish().is_ok());
+    assert_eq!(published(group), 1);
+
+    group.engine.send(EngineCommand::AutoRefreshNow);
+    assert!(group.wait_for_publish().is_ok());
+    assert_eq!(published(group), 2, "a clear desktop gets it at once");
 }

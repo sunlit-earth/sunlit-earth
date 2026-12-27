@@ -14,6 +14,7 @@ use crossbeam_channel::Sender;
 use slint::ComponentHandle;
 use tracing::info;
 
+use sunlit_core::cover::{Cover, Signal};
 use sunlit_core::engine::{EngineCommand, EngineEvent, ExportError};
 use sunlit_core::memory_report::MemoryReport;
 
@@ -96,9 +97,11 @@ impl EngineLink {
     /// A hidden window costs a full readback plus a `SharedPixelBuffer` copy
     /// on every sun tick otherwise, which at the High tier is a 4K frame every
     /// two minutes for nothing. The engine keeps rendering either way, because
-    /// the wallpaper export depends on it; only the delivery stops.
+    /// the wallpaper export depends on it; only the delivery stops. The check
+    /// behind the "Paused" badge runs for the same audience.
     pub fn set_preview_enabled(&self, enabled: bool) {
         self.send(EngineCommand::SetPreviewEnabled(enabled));
+        self.send(EngineCommand::WatchCover(enabled));
     }
 
     /// Render `width` x `height` pixels on the engine thread and wait for them.
@@ -223,6 +226,7 @@ pub fn event_forwarder(
                 }
             });
         }
+        EngineEvent::AutoRefreshPaused(paused_by) => show_pause(&weak, paused_by.as_ref()),
         EngineEvent::TexturesReady => {
             on_textures_ready();
             let _ = slint::invoke_from_event_loop(crate::export::textures_ready);
@@ -281,6 +285,40 @@ pub fn event_forwarder(
     })
 }
 
+/// Show in the window what the auto-refresh waits for, or that it does not.
+fn show_pause(window: &slint::Weak<MainWindow>, paused_by: Option<&Cover>) {
+    let reason = paused_by.map_or_else(String::new, pause_reason);
+    let window = window.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        if let Some(win) = window.upgrade() {
+            win.set_auto_refresh_pause_reason(reason.into());
+        }
+    });
+}
+
+/// Why the auto-refresh is paused, as the hover text says it.
+fn pause_reason(cover: &Cover) -> String {
+    let application = cover.application.as_deref().map_or_else(
+        || "another application".to_owned(),
+        |name| {
+            let stem = name.len().saturating_sub(4);
+            match name.get(stem..) {
+                Some(end) if stem > 0 && end.eq_ignore_ascii_case(".exe") => {
+                    name[..stem].to_owned()
+                }
+                _ => name.to_owned(),
+            }
+        },
+    );
+    match cover.signal {
+        Signal::FullScreenState | Signal::Geometry | Signal::ExclusiveDirect3D => {
+            format!("{application} is in full screen")
+        }
+        Signal::PresentationMode => "Windows is in presentation mode".to_owned(),
+        Signal::IdleInhibited => format!("{application} is keeping the screen awake"),
+    }
+}
+
 /// Copy a frame into a Slint image.
 fn to_image(frame: &Frame) -> slint::Image {
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
@@ -298,4 +336,43 @@ fn show_framing(window: &MainWindow, frame: &Frame) {
     window.set_frame_width(int(frame.width));
     window.set_frame_height(int(frame.height));
     window.set_frame_short_edge(frame.short_edge);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cover(application: Option<&str>, signal: Signal) -> Cover {
+        Cover {
+            application: application.map(str::to_owned),
+            pid: None,
+            monitor: None,
+            signal,
+        }
+    }
+
+    #[test]
+    fn the_pause_reason_names_the_application_without_its_extension() {
+        for (name, shown) in [("vlc.exe", "vlc"), ("VLC.EXE", "VLC"), ("vlc", "vlc")] {
+            assert_eq!(
+                pause_reason(&cover(Some(name), Signal::Geometry)),
+                format!("{shown} is in full screen")
+            );
+        }
+    }
+
+    #[test]
+    fn the_pause_reason_does_without_a_name() {
+        assert_eq!(
+            pause_reason(&cover(None, Signal::FullScreenState)),
+            "another application is in full screen"
+        );
+    }
+
+    #[test]
+    fn an_idle_inhibitor_is_not_called_full_screen() {
+        let reason = pause_reason(&cover(Some("vlc"), Signal::IdleInhibited));
+        assert!(!reason.contains("full screen"), "{reason}");
+        assert!(reason.contains("vlc"), "{reason}");
+    }
 }

@@ -226,6 +226,8 @@ struct Engine {
     /// Holds the automatic publishes while another application covers the
     /// desktop; `None` publishes them as they fall due.
     cover: Option<cover::CoverGate>,
+    /// The cover clients were last told the auto-refresh waits for.
+    last_paused_by: Option<crate::cover::Cover>,
     cloud: Option<CloudWorker>,
     /// The transcoder and the month in force, when the globe is drawn from the
     /// cube surface.
@@ -432,6 +434,7 @@ impl Engine {
             metrics: record_metrics.then(|| Schedule::new(METRICS_INTERVAL, now)),
             auto_refresh: auto_refresh.map(|i| Schedule::new(i, now)),
             cover: cover.map(cover::CoverGate::new),
+            last_paused_by: None,
             cloud,
             surface,
         })
@@ -550,6 +553,17 @@ impl Engine {
             }
             EngineCommand::SetAutoRefresh { enabled, interval } => {
                 self.set_auto_refresh(enabled, interval);
+            }
+            EngineCommand::AutoRefreshNow => {
+                if self.auto_refresh.is_some() {
+                    self.park(Automatic::AutoRefresh);
+                }
+            }
+            EngineCommand::WatchCover(watching) => {
+                let now = self.clock.elapsed();
+                if let Some(gate) = &mut self.cover {
+                    gate.set_watching(now, watching);
+                }
             }
             EngineCommand::DisplaysChanged => {
                 // Trailing rather than leading: every hint pushes the deadline
@@ -793,14 +807,21 @@ impl Engine {
     /// then, so that it stays apart from a publish the user asked for.
     pub(super) fn publish_automatic(&mut self, now: Duration, what: Automatic) {
         if self.held.is_some() {
-            if !self.parked.contains(&what) {
-                self.parked.push(what);
-            }
+            self.park(what);
             return;
         }
         if self.cover_admits(now, &[what]) {
             info!("{what}: updating wallpaper");
+            self.parked.clear();
             self.publish_wallpaper();
+        }
+    }
+
+    /// Leave an automatic publish for the end of the tick, or for the end of
+    /// the first one with the scene free.
+    fn park(&mut self, what: Automatic) {
+        if !self.parked.contains(&what) {
+            self.parked.push(what);
         }
     }
 
@@ -855,7 +876,7 @@ impl Engine {
             self.publish_wallpaper();
         } else if !parked.is_empty() {
             if self.cover_admits(now, &parked) {
-                info!(?parked, "the scene is released; updating wallpaper");
+                info!(?parked, "updating wallpaper");
                 self.publish_wallpaper();
             }
         } else if self.reexport
@@ -1004,6 +1025,23 @@ impl Engine {
             surface.end_tick(self.clock.elapsed());
         }
         self.note_status();
+        self.note_paused(now);
+    }
+
+    /// Tell clients what the auto-refresh waits for, when it changed.
+    fn note_paused(&mut self, now: Duration) {
+        let mut paused_by = None;
+        if self.auto_refresh.is_some()
+            && let Some(gate) = &mut self.cover
+        {
+            gate.keep_watch(now);
+            paused_by = gate.paused_by();
+        }
+        if paused_by != self.last_paused_by.as_ref() {
+            let paused_by = paused_by.cloned();
+            self.last_paused_by.clone_from(&paused_by);
+            self.emit(EngineEvent::AutoRefreshPaused(paused_by));
+        }
     }
 
     /// Replace the requested MSAA count with one [`resolve_and_warn`] allows,

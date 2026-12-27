@@ -10,11 +10,15 @@ real-world conditions.
 Running it
 ----------
 
-1. Extract the whole zip file somewhere you like. Keep the files together:
-   sunlit-earth.exe finds its Earth images in the textures folder next to it.
-2. Double-click sunlit-earth.exe.
-3. On the first start, Windows will probably show a blue "Windows protected
-   your PC" dialog with only a "Don't run" button. See below.
+1. If you downloaded the zip file, extract all of it somewhere you like.
+   Keep the files together: sunlit-earth.exe finds its Earth images in the
+   textures folder next to it. If you used the installer, this is already
+   done.
+2. Double-click sunlit-earth.exe, or start Sunlit Earth from the Start menu
+   if you used the installer.
+3. The first time you run the downloaded program or installer, Windows will
+   probably show a blue "Windows protected your PC" dialog with only a
+   "Don't run" button. See below.
 
 Choose a view, click "Set as Wallpaper", and enable "Auto-refresh wallpaper"
 to keep the wallpaper up to date. Closing the window keeps the app running
@@ -22,6 +26,14 @@ in the system tray; right-click the tray icon and choose Quit to end it.
 
 Settings, caches and log files are stored in %LOCALAPPDATA%\SunlitEarth.
 Run "sunlit-earth.exe --help" in a terminal for command line options.
+
+If you used the installer
+-------------------------
+
+To upgrade, download the newer installer and run it. It closes Sunlit Earth
+and keeps your settings. To uninstall, open Settings > Apps > Installed apps
+in Windows and choose Sunlit Earth. The uninstaller asks whether to delete
+your settings and data too.
 
 About "Windows protected your PC"
 ---------------------------------
@@ -31,10 +43,10 @@ from the internet that have not built up a reputation with Microsoft yet.
 Sunlit Earth is new and is not signed with a code signing certificate, so
 it gets the warning. It does not mean that anything harmful was found.
 
-The button to start the app is hidden: click "More info", and a "Run
-anyway" button appears. Windows remembers that choice for this copy of the
-app, so the warning does not come back on later starts. A new version you
-download may show it once more.
+The button to continue is hidden: click "More info", and a "Run anyway"
+button appears. Windows remembers that choice for this copy, so the warning
+does not come back on later starts. A new version you download may show it
+once more.
 
 Help and source code
 --------------------

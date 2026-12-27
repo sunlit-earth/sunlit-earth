@@ -8,8 +8,8 @@ use sunlit_core::display::Monitor;
 use sunlit_core::engine::DISPLAY_SETTLE;
 
 use crate::groups::{Watching, plain, watching};
-use crate::harness::gpu;
 use crate::sinks::{RecordingSink, screen};
+use crate::turns::shared_gpu;
 
 /// How long a case waits for something it expects to happen.
 pub(crate) const CHANGE_TIMEOUT: Duration = Duration::from_secs(20);
@@ -68,7 +68,7 @@ fn establish_baseline(group: &Watching) {
 /// platforms.
 #[test]
 fn a_settled_burst_of_hints_is_one_query_whatever_it_was_made_of() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = watching(&gpu);
     establish_baseline(group);
 
@@ -107,7 +107,7 @@ fn a_settled_burst_of_hints_is_one_query_whatever_it_was_made_of() {
 /// swap that the second one immediately invalidates.
 #[test]
 fn a_hint_during_the_settle_moves_the_deadline_it_found() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = watching(&gpu);
     establish_baseline(group);
 
@@ -134,7 +134,7 @@ fn a_hint_during_the_settle_moves_the_deadline_it_found() {
 /// is here, at the sizes that layout has.
 #[test]
 fn a_layout_that_changed_under_a_published_wallpaper_is_published_again() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.sink.set_monitors(an_unfamiliar_layout("docked"));
 
@@ -171,7 +171,7 @@ fn a_layout_that_changed_under_a_published_wallpaper_is_published_again() {
 /// wallpaper does not get one because they moved a screen.
 #[test]
 fn a_layout_that_changed_with_nothing_on_the_desk_is_announced_and_not_published() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = watching(&gpu);
     establish_baseline(group);
 
@@ -196,7 +196,7 @@ fn a_layout_that_changed_with_nothing_on_the_desk_is_announced_and_not_published
 /// an error in the status line out of nowhere.
 #[test]
 fn a_layout_that_changed_after_a_refusal_is_announced_and_not_published() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = watching(&gpu);
     group.sink.refuse();
 

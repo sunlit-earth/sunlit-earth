@@ -261,6 +261,18 @@ impl EngineHandle {
             .map_err(|_| "engine stopped before answering".to_owned())
     }
 
+    /// Block until the engine has acted on every command sent before this one:
+    /// drawn, published and emitted whatever a whole tick makes of them.
+    pub fn finish_tick(&self) -> Result<(), String> {
+        let (reply, replies) = bounded(1);
+        self.tx
+            .send(EngineCommand::FinishTick { reply })
+            .map_err(|_| "engine has stopped".to_owned())?;
+        replies
+            .recv()
+            .map_err(|_| "engine stopped before answering".to_owned())
+    }
+
     /// Render a PNG at `width` x `height` and block until it is written.
     pub fn render_to_file(
         &self,

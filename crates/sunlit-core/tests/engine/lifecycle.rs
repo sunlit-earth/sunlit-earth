@@ -7,13 +7,14 @@ use sunlit_core::engine::EngineCommand;
 use sunlit_core::params::SceneParams;
 
 use crate::groups::plain;
-use crate::harness::{Harness, gpu, has_lit_pixels, test_params};
+use crate::harness::{Harness, has_lit_pixels, test_params};
 use crate::sinks::{publish_plan, screen};
 use crate::test_support::ScratchDir;
+use crate::turns::{gpu, shared_gpu};
 
 #[test]
 fn unchanged_parameters_do_not_produce_another_frame() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let params = test_params();
     harness.settle_at(&params);
@@ -31,7 +32,7 @@ fn unchanged_parameters_do_not_produce_another_frame() {
 
 #[test]
 fn changed_parameters_produce_a_new_frame() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     harness.settle_at(&test_params());
 
@@ -49,7 +50,7 @@ fn changed_parameters_produce_a_new_frame() {
 
 #[test]
 fn preview_size_changes_are_applied() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
 
     for asked in [(300, 200), (511, 287), (97, 61)] {
@@ -111,7 +112,7 @@ fn switching_the_preview_on_owes_a_frame_and_switching_it_off_stops_them() {
 
 #[test]
 fn render_to_file_writes_a_png_at_the_requested_size() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let dir = ScratchDir::new("engine_render_to_file");
     harness
@@ -145,7 +146,7 @@ fn render_to_file_writes_a_png_at_the_requested_size() {
 
 #[test]
 fn wallpaper_now_publishes_one_frame_at_the_sink_size() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let published = publish_plan(
         group,

@@ -9,9 +9,10 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::scene::camera::OrbitalCamera;
 
 use crate::groups::FRAME;
-use crate::harness::{Harness, gpu};
+use crate::harness::Harness;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{EARTH, day_over};
+use crate::turns::gpu;
 
 /// A day color far from the fixture's fill in every channel.
 const FAR: Rgb8 = Rgb8::new(200, 40, 120);

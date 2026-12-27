@@ -10,10 +10,11 @@ use sunlit_core::engine::wallpaper_sink::Frame;
 use sunlit_core::params::SceneParams;
 
 use crate::groups::plain;
-use crate::harness::{Harness, gpu, has_lit_pixels, test_params};
+use crate::harness::{Harness, has_lit_pixels, test_params};
 use crate::sinks::{
     Publication, RecordingSink, publish_plan, publish_plan_with, screen, two_screens,
 };
+use crate::turns::{gpu, shared_gpu};
 
 /// The single-monitor identity: what every existing config describes, and what
 /// the multi-monitor path must leave unchanged.
@@ -23,7 +24,7 @@ use crate::sinks::{
 /// `prepare_export` and then `export_image` with the scene's own parameters.
 #[test]
 fn one_monitor_is_one_image_at_its_own_size_in_every_mode() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     for mode in DisplayMode::ALL {
         let published = publish_plan(group, vec![screen("only", 0, 320, 192, true)], mode, None);
@@ -51,7 +52,7 @@ fn one_monitor_is_one_image_at_its_own_size_in_every_mode() {
 /// size draws, since an export is framed as a screen of its size is.
 #[test]
 fn a_portrait_screen_takes_the_contained_lens_and_an_export_of_its_size_matches() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let published = publish_plan(
         group,
@@ -82,7 +83,7 @@ fn a_portrait_screen_takes_the_contained_lens_and_an_export_of_its_size_matches(
 
 #[test]
 fn every_screen_renders_one_image_per_distinct_size() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let published = publish_plan(group, two_screens(), DisplayMode::EveryScreen, None);
     assert_eq!(published.images, vec![Some((320, 192)), Some((320, 192))]);
@@ -108,7 +109,7 @@ fn every_screen_renders_one_image_per_distinct_size() {
 
 #[test]
 fn one_screen_paints_the_anchor_and_leaves_the_others_alone() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let published = publish_plan(group, two_screens(), DisplayMode::OneScreen, None);
     assert_eq!(published.images, vec![Some((320, 192)), None]);
@@ -122,7 +123,7 @@ fn one_screen_paints_the_anchor_and_leaves_the_others_alone() {
 
 #[test]
 fn across_screens_renders_one_canvas_and_cuts_it() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let published = publish_plan(plain(&gpu), two_screens(), DisplayMode::AcrossScreens, None);
     assert_eq!(
         published.canvas,
@@ -216,7 +217,7 @@ fn the_anchors_crop_of_a_span_is_the_picture_it_would_have_had_alone() {
         screen("A", 0, 640, 360, true),
         screen("B", 640, 640, 360, false),
     ];
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let spanned = publish_plan(group, monitors.clone(), DisplayMode::AcrossScreens, None);
     assert_eq!(spanned.canvas, Some((1280, 360)));
@@ -264,7 +265,7 @@ fn a_taller_canvas_still_puts_the_globe_where_the_anchor_had_it() {
         moon_brightness: 0.0,
         ..test_params()
     };
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let spanned = publish_plan_with(
         group,
@@ -317,7 +318,7 @@ fn a_stored_anchor_that_is_gone_falls_back_and_reports_it() {
 /// The plan is re-read on every publish rather than cached at startup.
 #[test]
 fn a_new_display_plan_changes_the_next_publish() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.sink.set_monitors(two_screens());
     group.engine.send(EngineCommand::SetDisplayPlan {
@@ -349,7 +350,7 @@ fn a_new_display_plan_changes_the_next_publish() {
 /// that did not move is the assertion that nothing was rendered.
 #[test]
 fn a_sink_that_cannot_publish_is_never_asked_to_render() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.sink.refuse();
     let before = group.sink.queries();
@@ -370,7 +371,7 @@ fn a_sink_that_cannot_publish_is_never_asked_to_render() {
 
 #[test]
 fn switching_texture_mode_produces_a_new_frame() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     harness.settle_at(&test_params());
 

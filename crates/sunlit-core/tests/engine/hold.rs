@@ -12,10 +12,11 @@ use sunlit_core::scene::scene_time::SceneTime;
 
 use crate::display_change::NOTHING_HAPPENS_IN;
 use crate::groups::{Plain, plain};
-use crate::harness::{Harness, TIMEOUT, gpu, test_params};
+use crate::harness::{Harness, TIMEOUT, test_params};
 use crate::sinks::{RecordingSink, two_screens};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start};
+use crate::turns::{gpu, shared_gpu};
 
 const EXPORT: (u32, u32) = (256, 128);
 
@@ -56,7 +57,7 @@ fn hold(group: &Harness, hold: bool) {
 /// clock again.
 #[test]
 fn a_hold_keeps_a_live_scene_where_it_was() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let mut params = test_params();
     params.time = SceneTime::Live;
@@ -86,7 +87,7 @@ fn a_hold_keeps_a_live_scene_where_it_was() {
 /// export under the hold draws the excursion's instant, not the setting's.
 #[test]
 fn a_hold_pauses_an_excursion_and_exports_its_instant() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     let params = test_params();
     group.settle_at(&params);
@@ -143,7 +144,7 @@ fn a_hold_pauses_an_excursion_and_exports_its_instant() {
 /// at the release.
 #[test]
 fn a_refresh_due_during_a_hold_runs_once_at_the_release() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.settle_at(&test_params());
     let before = group.sink.publications().len();
@@ -180,7 +181,7 @@ fn a_refresh_due_during_a_hold_runs_once_at_the_release() {
 /// switched off before the release.
 #[test]
 fn a_refresh_parked_behind_a_hold_is_dropped_when_the_auto_refresh_goes_off() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.settle_at(&test_params());
     let before = group.sink.publications().len();
@@ -210,7 +211,7 @@ fn a_refresh_parked_behind_a_hold_is_dropped_when_the_auto_refresh_goes_off() {
 /// Taking the hold with everything resident announces `TexturesReady` again.
 #[test]
 fn a_hold_announces_readiness_at_once_when_everything_is_resident() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = plain(&gpu);
     group.settle_at(&test_params());
     group.engine.send(EngineCommand::Hold(true));

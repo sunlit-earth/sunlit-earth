@@ -8,10 +8,11 @@ use sunlit_core::engine::EngineCommand;
 use sunlit_core::params::SceneParams;
 
 use crate::groups::{FRAME, LANDMARK, LANDMARK_RADIUS_DEGREES, landmark_sky, sky};
-use crate::harness::{Gpu, Harness, TIMEOUT, gpu};
+use crate::harness::{Harness, TIMEOUT};
 use crate::moon::{camera_for, sky_for};
 use crate::support;
 use crate::textures::real_asset;
+use crate::turns::{Gpu, Group, shared_gpu};
 
 /// A camera that shows `eqj` in the sky, as far as it can be from both the
 /// frame's edges and the painted globe, chosen by maximizing the smaller of
@@ -257,7 +258,7 @@ fn difference_centroid(differences: &[u32], width: u32, floor: u32) -> (glam::Ve
 /// sky's difference rather than a corner's.
 #[test]
 fn a_panorama_fills_the_sky_and_zero_intensity_empties_it() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let params = panorama_params();
     let (on, off) = panorama_pair(sky(&gpu), &params);
     let differences = channel_differences(&on, &off);
@@ -290,7 +291,7 @@ fn a_panorama_fills_the_sky_and_zero_intensity_empties_it() {
 /// painted globe is subtracted out rather than reasoned about.
 #[test]
 fn the_panorama_puts_a_landmark_where_the_star_path_puts_the_same_direction() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = landmark_sky(&gpu);
     let mut params = panorama_params();
     let direction = eqj_direction(LANDMARK.0, LANDMARK.1);
@@ -383,7 +384,7 @@ fn the_wrap_column_is_not_a_band_of_the_coarsest_mip() {
     /// on both.
     const SECOND_DIFFERENCE_TOLERANCE: i32 = 12;
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = panorama_params();
     let state = sky_for(&params);
@@ -476,7 +477,7 @@ fn the_wrap_column_is_not_a_band_of_the_coarsest_mip() {
 /// degree lens and cannot move at all.
 #[test]
 fn the_panorama_tracks_the_sky_field_of_view_and_the_globe_does_not() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = landmark_sky(&gpu);
     let mut params = panorama_params();
     // Further out than the other cases, so a landmark magnified by the narrow
@@ -602,11 +603,12 @@ static REAL_SKY: LazyLock<Option<RealSky>> = LazyLock::new(|| {
 });
 
 /// The shipped panorama's engine, or `None` with a printed reason.
-fn real_sky(_gpu: &Gpu) -> Option<&'static RealSky> {
+fn real_sky(gpu: &Gpu) -> Option<&RealSky> {
     if let Err(why) = real_asset("milkyway_2020_4k.jxl") {
         println!("skipping: {why}; `git lfs pull` fetches the assets");
         return None;
     }
+    gpu.join(Group::RealSky);
     let group = REAL_SKY.as_ref()?;
     // The layer has to be wanted before the width is restored, for the reason
     // `surface` puts the mode back first.
@@ -662,7 +664,7 @@ fn wait_for_panorama_width(harness: &Harness, width: u32) -> (u32, u32) {
 /// Skips with a printed reason where `textures/**` is still Git LFS pointers.
 #[test]
 fn the_real_panorama_has_the_galactic_plane_where_the_plane_is() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let Some(harness) = real_sky(&gpu) else {
         return;
     };
@@ -879,7 +881,7 @@ fn no_bright_star_is_baked_into_the_real_panorama() {
 /// Skips with a printed reason where `textures/**` is still Git LFS pointers.
 #[test]
 fn the_panorama_follows_the_texture_resolution_cap() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let Some(group) = real_sky(&gpu) else {
         return;
     };

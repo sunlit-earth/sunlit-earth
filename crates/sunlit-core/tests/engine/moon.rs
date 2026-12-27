@@ -4,9 +4,10 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::scene::scene_time::SceneTime;
 
 use crate::groups::{FRAME, plain, sky};
-use crate::harness::{gpu, test_params};
+use crate::harness::test_params;
 use crate::memory::expected_widths;
 use crate::support;
+use crate::turns::shared_gpu;
 
 /// A framing with the Moon in it, and nothing else that emits light.
 ///
@@ -40,7 +41,7 @@ fn moon_params() -> SceneParams {
 /// off frame against an on frame.
 #[test]
 fn a_moon_on_the_night_sky_only_adds_light() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let params = moon_params();
     let on = harness.picture(&params, FRAME);
@@ -70,7 +71,7 @@ fn a_moon_on_the_night_sky_only_adds_light() {
 /// picture, which is what makes the missing asset a non-event.
 #[test]
 fn a_switched_off_moon_and_a_missing_texture_draw_the_same_frame() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let params = moon_params();
 
     // The one case that holds two engines at once, and it needs them because
@@ -108,7 +109,7 @@ fn a_switched_off_moon_and_a_missing_texture_draw_the_same_frame() {
 fn a_moon_at_the_view_antipode_draws_nothing() {
     let (width, height) = FRAME;
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = moon_params();
     let direction = sky_for(&params).moon_position.normalize();
@@ -145,7 +146,7 @@ fn a_moon_at_the_view_antipode_draws_nothing() {
 /// width of the file behind it.
 #[test]
 fn the_moon_texture_lands_in_its_own_slot() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let report = harness
         .engine
@@ -325,7 +326,7 @@ fn the_lit_fraction_tracks_the_ephemeris_at_three_phases() {
     /// which is what keeps the geocentric answer applicable.
     const INSTANTS: [(u16, i32); 3] = [(199, 16), (189, 8), (185, 4)];
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = moon_params();
     // No earthshine, so the unlit face is black and the threshold is a
@@ -374,7 +375,7 @@ fn the_lit_limb_faces_the_sun() {
     const WIDTH: u32 = 1600;
     const HEIGHT: u32 = 800;
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = moon_params();
     params.moon_earthshine = 0.0;
@@ -426,7 +427,7 @@ fn a_moon_over_the_sun_fades_the_glare_around_it() {
     /// The view axis this far off the Sun, in degrees.
     const OFF_AXIS: f32 = 7.0;
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = moon_params();
     params.sun_glow = 1.0;
@@ -512,7 +513,7 @@ fn a_moon_over_the_sun_fades_the_glare_around_it() {
 /// without it differ only inside the disk, and only upward.
 #[test]
 fn earthshine_lifts_the_unlit_face_only() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = sky(&gpu);
     let mut params = moon_params();
     params.moon_earthshine = 0.0;

@@ -15,11 +15,12 @@ use sunlit_core::scene::eclipse;
 use sunlit_core::scene::scene_time::SceneTime;
 use sunlit_core::scene::sky;
 
-use crate::harness::{Harness, gpu};
-use crate::readiness::build_every_pack;
+use crate::harness::Harness;
+use crate::packs::build_every_pack;
 use crate::support;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start, tile_report};
+use crate::turns::gpu;
 
 fn command(harness: &Harness, command: ExcursionCommand) {
     harness.engine.send(EngineCommand::Excursion(command));

@@ -75,6 +75,7 @@ const
   CloseTimeout = 10000;
   PollInterval = 200;
   Paragraph = #13#10#13#10;
+  NotRunningHint = 'If it is not running, another program may have {#AppExe} open, or the file is read-only.';
   PROCESS_QUERY_LIMITED_INFORMATION = $1000;
   SHARE_ALL = 7;
   OPEN_EXISTING = 3;
@@ -227,7 +228,8 @@ begin
   Result := CloseApp(AnyCopy);
   while not Result and not Silent do begin
     if MsgBox('{#AppName} did not close.' + Paragraph +
-      'Quit it from its tray icon, then click Retry.', mbError, MB_RETRYCANCEL) <> IDRETRY then
+      'Quit it from its tray icon, then click Retry.' + Paragraph + NotRunningHint,
+      mbError, MB_RETRYCANCEL) <> IDRETRY then
       Exit;
     Result := CloseApp(AnyCopy);
   end;
@@ -237,7 +239,8 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   if not MakeWay(False, WizardSilent) then
-    Result := '{#AppName} is still running. Quit it from its tray icon and try again.';
+    Result := '{#AppName} is still running. Quit it from its tray icon and try again.' +
+      Paragraph + NotRunningHint;
 end;
 
 procedure RememberShipped;

@@ -1,7 +1,8 @@
 //! The star catalog.
 
 use crate::groups::{FRAME, plain};
-use crate::harness::{gpu, test_params};
+use crate::harness::test_params;
+use crate::turns::shared_gpu;
 
 /// How many disagreeing pixels the failure below lists before it stops.
 const LISTED: usize = 8;
@@ -29,7 +30,7 @@ fn zero_star_intensity_leaves_catalog_pixels_at_the_clear_color() {
     // extreme minification rather than anything additive. So a covered pixel
     // is held to the threshold the golden suite already uses for a difference
     // worth seeing, and the exact assertion stays where the property lives.
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let mut params = test_params();
     params.atmo_enabled = false;
@@ -113,7 +114,7 @@ fn report(indices: &[usize], off: &[u8], on: &[u8]) -> String {
 fn larger_star_size_expands_crisp_cores_when_glow_is_disabled() {
     const CLEAR: [u8; 4] = [1, 1, 3, 255];
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let mut params = test_params();
     params.star_intensity = 2.0;
@@ -140,7 +141,7 @@ fn larger_star_size_expands_crisp_cores_when_glow_is_disabled() {
 fn wider_sky_fov_reveals_more_catalog_directions() {
     const CLEAR: [u8; 4] = [1, 1, 3, 255];
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let mut params = test_params();
     params.sky_fov = crate::harness::output_sky_as_setting(60.0);

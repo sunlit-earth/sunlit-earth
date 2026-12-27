@@ -1,9 +1,9 @@
-//! The GPU lock, the shared engine handle and the waits every case is written against.
+//! The engine handle and the waits every case is written against.
 
 use std::sync::Arc;
-use std::sync::LazyLock;
 use std::sync::Mutex;
-use std::sync::MutexGuard;
+use std::sync::Once;
+use std::sync::PoisonError;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -19,21 +19,25 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::params::SceneParams;
 use sunlit_core::scene::scene_time::SceneTime;
 
-static GPU_SERIAL: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+/// Start an engine through [`try_start_engine`], which has to work.
+pub(crate) fn start_engine(config: EngineConfig) -> EngineHandle {
+    try_start_engine(config).expect("the harness needs a working adapter")
+}
 
-/// Proof that this thread is the one allowed to drive an engine.
+/// Start an engine, one at a time, or say why it did not start.
 ///
-/// Every case holds one for its whole body. The shared engines below are
-/// reachable only through a reference to it, so nothing can render while
-/// another case is rendering, and a case that starts an engine of its own is
-/// serialized against the shared ones too.
-pub(crate) struct Gpu(#[allow(dead_code)] MutexGuard<'static, ()>);
-
-/// Take the GPU, recovering it even if a previous case panicked holding it.
-pub(crate) fn gpu() -> Gpu {
-    Gpu(GPU_SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner))
+/// Two threads asking wgpu for an adapter at once make the GL backend fail on
+/// Linux. The start returns once the device is made, so the engines run side by
+/// side from there on, without debug labels on Linux, where an engine that
+/// stops could otherwise crash one that draws (`wgpu_init::without_labels`).
+pub(crate) fn try_start_engine(config: EngineConfig) -> Result<EngineHandle, String> {
+    static STARTING: Mutex<()> = Mutex::new(());
+    static LABELS: Once = Once::new();
+    let _starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
+    if cfg!(target_os = "linux") {
+        LABELS.call_once(sunlit_core::wgpu_init::without_labels);
+    }
+    sunlit_core::engine::start(config)
 }
 
 /// How long to wait for the engine to produce something before giving up.
@@ -141,8 +145,7 @@ impl Harness {
         let preview_size = config.preview_size;
         let default_resolution = config.texture_resolution;
         Self {
-            engine: sunlit_core::engine::start(config)
-                .expect("the harness needs a working adapter"),
+            engine: start_engine(config),
             events,
             preview_size,
             texture_resolution: AtomicU32::new(default_resolution),
@@ -150,17 +153,20 @@ impl Harness {
         }
     }
 
-    /// Wait for the engine to finish a whole iteration, then throw away every
-    /// event it has produced so far.
+    /// Wait until the engine has acted on everything sent so far, and leave
+    /// what it emitted in the queue.
     ///
-    /// A reply is sent while the loop is draining commands and the render comes
-    /// after that drain, so two replies bracket one complete iteration:
-    /// whatever the engine still owed when the first came back has been emitted
-    /// by the time the second does, and the drain that follows takes all of it.
+    /// Not a round trip through a report: the engine empties its queue before
+    /// it draws, so a quick caller can have several reports answered before the
+    /// scene it sent ahead of them is drawn.
+    pub(crate) fn finish_a_tick(&self) {
+        self.engine.finish_tick().expect("the engine runs");
+    }
+
+    /// Wait until the engine has acted on everything sent so far, then throw
+    /// away every event it has produced.
     pub(crate) fn settle(&self) {
-        for _ in 0..2 {
-            let _ = self.engine.memory_report();
-        }
+        self.finish_a_tick();
         while self.events.try_recv().is_ok() {}
     }
 

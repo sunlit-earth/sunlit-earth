@@ -11,10 +11,11 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::engine::{EngineCommand, EngineEvent, TILES_NAMED_AFTER, TileGate};
 use sunlit_core::params::SceneParams;
 
-use crate::harness::{Harness, TIMEOUT, gpu, test_params};
-use crate::readiness::build_every_pack;
+use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::packs::build_every_pack;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, start, tile_report};
+use crate::turns::gpu;
 
 /// Longer than the engine stays busy after a frame, so a tick after the mock
 /// clock moves this far finds the transcoder's pause gate open.
@@ -100,9 +101,7 @@ fn between(seen: &[String]) -> Vec<&str> {
 
 /// Every status the engine sent once it has finished a whole tick, in order.
 fn statuses_so_far(harness: &Harness) -> Vec<String> {
-    for _ in 0..2 {
-        let _ = harness.engine.memory_report();
-    }
+    harness.finish_a_tick();
     harness
         .events
         .try_iter()

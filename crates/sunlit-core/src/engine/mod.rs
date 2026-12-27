@@ -162,6 +162,8 @@ struct Engine {
     reexport: bool,
     /// `RenderToFile` and `ExportPixels` requests waiting for their tiles.
     exports: Vec<publish::WaitingExport>,
+    /// Who waits for the tick to be over, each a caller blocked on its answer.
+    tick_waiters: Vec<Sender<()>>,
     /// The sky the wanted set in force was computed under. The outputs an
     /// export waits on are resolved under it too: the set answers for the
     /// cameras it was computed for, and a Sun-fixed camera resolved at another
@@ -402,6 +404,7 @@ impl Engine {
             clouds_awaited_since: None,
             reexport: false,
             exports: Vec::new(),
+            tick_waiters: Vec::new(),
             wanted_sky: None,
             publish_asked: false,
             parked: Vec::new(),
@@ -480,6 +483,9 @@ impl Engine {
             }
 
             self.tick();
+            for waiter in self.tick_waiters.drain(..) {
+                let _ = waiter.send(());
+            }
         }
         info!("engine stopped");
     }
@@ -551,6 +557,7 @@ impl Engine {
                     .map(|surface| surface.tile_report(&self.renderer));
                 let _ = reply.send(report.map(Box::new));
             }
+            EngineCommand::FinishTick { reply } => self.tick_waiters.push(reply),
             EngineCommand::SetAutoRefresh { enabled, interval } => {
                 self.set_auto_refresh(enabled, interval);
             }

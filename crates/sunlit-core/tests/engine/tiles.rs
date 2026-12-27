@@ -14,8 +14,10 @@ use sunlit_core::engine::{EngineCommand, TileReport};
 use sunlit_core::params::SceneParams;
 use sunlit_core::scene::camera::{CameraParams, OrbitalCamera};
 
-use crate::harness::{Harness, TIMEOUT, gpu, test_params};
+use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::packs::build_every_pack;
 use crate::test_support::{self, ScratchDir};
+use crate::turns::gpu;
 
 /// The Earth fixture cut as `tests/golden.rs` cuts it.
 pub(crate) const EARTH: tiles::Geometry = tiles::Geometry {
@@ -250,13 +252,8 @@ fn tiles_that_cannot_be_read_are_drawn_from_the_floor() {
     let _gpu = gpu();
     let dir = ScratchDir::new("engine_tiles_failed");
     test_support::write_earth_fixture(&dir.join("textures"));
-    let textures = CubeTextures::resolve(&dir.join("textures"));
-    let cache = dir.join("cache");
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    for kind in PackKind::all() {
-        tiles::ensure_pack(&cache, kind, &textures, &EARTH, &cancel).expect("build the pack");
-    }
-    damage_the_day_tiles(&cache);
+    build_every_pack(&dir);
+    damage_the_day_tiles(&dir.join("cache"));
     let view = day_over(20.0, 0.0, 0.1);
     let harness = start(&dir, |config| {
         config.params = day_over(25.0, 0.0, 0.1);

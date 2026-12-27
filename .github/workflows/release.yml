@@ -207,6 +207,20 @@ jobs:
           ls -l dist
         shell: bash
 
+      # Inno Setup 6 is on the runner image. This installs for the runner's own
+      # account and uninstalls again.
+      - name: Make the installer and verify it
+        if: matrix.platform == 'windows'
+        timeout-minutes: 15
+        env:
+          SUNLIT_EARTH_NO_CLOUDS: "1"
+        run: |
+          set -euo pipefail
+          cargo xtask installer --archive dist/sunlit-earth-*-windows-x86_64.zip \
+            --out dist --verify
+          ls -l dist
+        shell: bash
+
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.platform }}-${{ matrix.arch }}
@@ -231,9 +245,9 @@ jobs:
           records='{}'
           for dir in artifacts/bundle-*; do
             build=${dir#artifacts/bundle-}
-            for archive in "$dir"/*.zip "$dir"/*.tar.gz; do
-              [ -f "$archive" ] || continue
-              cp "$archive" release/
+            for file in "$dir"/*.zip "$dir"/*.tar.gz "$dir"/*-setup.exe; do
+              [ -f "$file" ] || continue
+              cp "$file" release/
             done
             if [ -f "$dir/build-info.json" ]; then
               records=$(jq --arg build "$build" --slurpfile record "$dir/build-info.json" \

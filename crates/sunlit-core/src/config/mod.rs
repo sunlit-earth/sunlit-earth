@@ -878,6 +878,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn serde_round_trip_non_default() {
         let config = AppConfig {
             longitude: 42.5,

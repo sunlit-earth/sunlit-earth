@@ -718,14 +718,14 @@ fn contacts_around(peak_ut: f64) -> Contacts {
 fn bisect(mut low: f64, mut high: f64, clearance: impl Fn(astro_time_t) -> f64) -> f64 {
     let outside_low = clearance(time_of_ut(low)) > 0.0;
     while high - low > CONTACT_PRECISION {
-        let middle = 0.5 * (low + high);
+        let middle = f64::midpoint(low, high);
         if (clearance(time_of_ut(middle)) > 0.0) == outside_low {
             low = middle;
         } else {
             high = middle;
         }
     }
-    0.5 * (low + high)
+    f64::midpoint(low, high)
 }
 
 fn time_of(at: OffsetDateTime) -> astro_time_t {

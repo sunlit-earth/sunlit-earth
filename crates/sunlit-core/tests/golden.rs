@@ -1223,7 +1223,7 @@ fn the_antumbras_center_is_lit_and_darker_than_the_penumbra() {
             at(x as u32, y as u32)
         })
         .collect();
-    assert!(!ring.is_empty());
+    assert_ne!(ring.len(), 0, "no lit ground around the center");
     for around in ring {
         assert!(
             around > center + 0.05,

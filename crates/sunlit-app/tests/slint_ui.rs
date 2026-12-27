@@ -6107,44 +6107,51 @@ fn folds_by_speed(window: &MainWindow, kind: ExcursionKind, width: u32) -> Vec<b
 /// Whether the readout folds depends on the bar's width and the kind of
 /// play, never on the speed: from the narrowest window that holds the compact
 /// row to the widest bar, and a pixel either side of the fold.
-#[test]
-fn test_the_readout_folds_alike_at_every_speed() {
+fn the_readout_folds_alike_at_every_speed(kind: ExcursionKind) {
     let (window, _sent) = wired_window();
     open_the_bar(&window);
-    for kind in [ExcursionKind::Clock, ExcursionKind::Date] {
-        let alike = |width: u32| {
-            let folds = folds_by_speed(&window, kind, width);
-            assert!(
-                folds.iter().all(|&folded| folded == folds[0]),
-                "{width} px window, {kind:?}: the readout folds at some speeds only: {folds:?}"
-            );
-            folds[0]
-        };
-        let mut widths: Vec<u32> = (BAR_WINDOWS[0]..1400).step_by(32).collect();
-        widths.push(1400);
-        let folded: Vec<bool> = widths.iter().map(|&width| alike(width)).collect();
+    let alike = |width: u32| {
+        let folds = folds_by_speed(&window, kind, width);
         assert!(
-            folded[0] && !folded[folded.len() - 1],
-            "{kind:?}: the readout folds in the narrowest window and speaks at the widest bar"
+            folds.iter().all(|&folded| folded == folds[0]),
+            "{width} px window, {kind:?}: the readout folds at some speeds only: {folds:?}"
         );
-        let flip = folded
-            .iter()
-            .position(|&f| !f)
-            .expect("a width that speaks");
-        let (mut narrow, mut wide) = (widths[flip - 1], widths[flip]);
-        while wide - narrow > 1 {
-            let middle = narrow.midpoint(wide);
-            if alike(middle) {
-                narrow = middle;
-            } else {
-                wide = middle;
-            }
+        folds[0]
+    };
+    let mut widths: Vec<u32> = (BAR_WINDOWS[0]..1400).step_by(32).collect();
+    widths.push(1400);
+    let folded: Vec<bool> = widths.iter().map(|&width| alike(width)).collect();
+    assert!(
+        folded[0] && !folded[folded.len() - 1],
+        "{kind:?}: the readout folds in the narrowest window and speaks at the widest bar"
+    );
+    let flip = folded
+        .iter()
+        .position(|&f| !f)
+        .expect("a width that speaks");
+    let (mut narrow, mut wide) = (widths[flip - 1], widths[flip]);
+    while wide - narrow > 1 {
+        let middle = narrow.midpoint(wide);
+        if alike(middle) {
+            narrow = middle;
+        } else {
+            wide = middle;
         }
-        assert!(
-            alike(narrow) && !alike(wide),
-            "{kind:?}: the fold sits between {narrow} and {wide} px"
-        );
     }
+    assert!(
+        alike(narrow) && !alike(wide),
+        "{kind:?}: the fold sits between {narrow} and {wide} px"
+    );
+}
+
+#[test]
+fn test_the_readout_folds_alike_at_every_speed_of_the_clock() {
+    the_readout_folds_alike_at_every_speed(ExcursionKind::Clock);
+}
+
+#[test]
+fn test_the_readout_folds_alike_at_every_speed_of_the_date() {
+    the_readout_folds_alike_at_every_speed(ExcursionKind::Date);
 }
 
 /// The speed's hint names the speed, which a narrow bar shows as an arrow

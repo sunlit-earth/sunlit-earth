@@ -9,8 +9,9 @@ use sunlit_core::engine::EngineCommand;
 
 use crate::display_change::{CHANGE_TIMEOUT, NOTHING_HAPPENS_IN};
 use crate::groups::FIXTURES;
-use crate::harness::{Gpu, Harness, TIMEOUT, gpu};
+use crate::harness::{Harness, TIMEOUT};
 use crate::textures::mib;
+use crate::turns::{Gpu, Group, gpu, shared_gpu};
 
 /// The variant width in a cloud URL, from the one path segment shaped `WxH`.
 fn variant_width_of(url: &str) -> Option<u32> {
@@ -163,7 +164,8 @@ static VARIANT: LazyLock<Variant> = LazyLock::new(|| {
     Variant { harness, source }
 });
 
-fn variant(_gpu: &Gpu) -> &'static Variant {
+fn variant(gpu: &Gpu) -> &Variant {
+    gpu.join(Group::Variant);
     let group = &*VARIANT;
     if group.harness.restore_resolution() {
         wait_for_cloud_size(
@@ -205,7 +207,7 @@ pub(crate) fn wait_for_cloud_size(harness: &Harness, expected: (u32, u32), what:
 /// of the new variant, and the replacement frees the texture it replaced.
 #[test]
 fn the_cloud_variant_follows_the_texture_resolution() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = variant(&gpu);
     let before = group.engine.memory_report().expect("a report");
     let fetches = group.source.fetches();
@@ -284,7 +286,7 @@ fn the_cloud_variant_follows_the_texture_resolution() {
 /// current, and nothing in production calls `post_cached` after startup.
 #[test]
 fn a_switch_back_to_a_cached_variant_shows_it_again() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = variant(&gpu);
 
     group.set_texture_resolution(VARIANT_NARROW);

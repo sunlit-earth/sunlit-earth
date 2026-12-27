@@ -3,9 +3,10 @@
 use sunlit_core::engine::EngineCommand;
 
 use crate::groups::{FRAME, plain, surface};
-use crate::harness::{Harness, gpu, test_params};
+use crate::harness::{Harness, test_params};
 use crate::textures::{blend_params, mib};
 use crate::tiles::{EARTH, settled};
+use crate::turns::{gpu, shared_gpu};
 
 /// The width of every texture the report says the renderer owns under `label`.
 pub(crate) fn expected_widths(
@@ -22,7 +23,7 @@ pub(crate) fn expected_widths(
 
 #[test]
 fn the_report_names_the_textures_the_renderer_owns() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     settled(harness, "the view's tiles", |r| !r.wanted.is_empty());
@@ -73,7 +74,7 @@ fn the_report_names_the_textures_the_renderer_owns() {
 /// order of magnitude, not a factor of two.
 #[test]
 fn the_measured_and_computed_texture_totals_agree() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
 
@@ -104,7 +105,7 @@ fn the_measured_and_computed_texture_totals_agree() {
 /// and the mask stay.
 #[test]
 fn a_switch_down_leaves_no_tile_array_behind() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     settled(harness, "the widest setting's tiles", |r| {
@@ -159,7 +160,7 @@ pub(crate) fn but_the_day_floors(report: &sunlit_core::memory_report::MemoryRepo
 /// shows it as the difference between the two totals it prints.
 #[test]
 fn the_allocator_section_reports_reserved_at_least_as_large_as_allocated() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     harness.settle_at(&test_params());
     let report = harness.engine.memory_report().expect("a report");

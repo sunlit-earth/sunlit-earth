@@ -17,11 +17,13 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::renderer::SlotLayout;
 
 use crate::groups::{SURFACE_RESOLUTION, surface};
-use crate::harness::{Harness, TIMEOUT, gpu, has_lit_pixels, test_params};
+use crate::harness::{Harness, TIMEOUT, has_lit_pixels, test_params};
 use crate::memory::expected_widths;
+use crate::packs::ensure_year;
 use crate::sinks::screen;
 use crate::test_support::ScratchDir;
 use crate::tiles::settled;
+use crate::turns::{gpu, shared_gpu};
 
 /// A panorama file for the cases that have an engine of their own.
 ///
@@ -107,7 +109,7 @@ pub(crate) fn blend_params() -> SceneParams {
 /// (the reset and load-defaults callbacks both do) costs nothing.
 #[test]
 fn a_switch_to_the_current_resolution_does_nothing() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     settled(harness, "the tiles", |r| r.drag.is_none());
@@ -124,7 +126,7 @@ fn a_switch_to_the_current_resolution_does_nothing() {
 /// purged, and what the last allows, no tile at all, is what is in force.
 #[test]
 fn switches_in_quick_succession_end_on_the_last_one() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     harness.settle_at(&blend_params());
     let before = settled(harness, "the widest setting's tiles", |r| {
@@ -308,7 +310,7 @@ fn the_engine_removes_the_retired_downscales_at_startup() {
 /// fallback and then the same wallpaper again.
 #[test]
 fn a_wallpaper_update_during_a_reload_waits_for_the_textures() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let group = surface(&gpu);
     group
         .sink
@@ -407,12 +409,8 @@ fn real_cube() -> Result<CubeTextures, String> {
 static REAL_PACKS: LazyLock<Result<(CubeTextures, PathBuf), String>> = LazyLock::new(|| {
     let cube = real_cube()?;
     let cache = crate::test_support::scratch_root().join("engine_resolution_memory_cache");
-    let cancel = std::sync::atomic::AtomicBool::new(false);
     sunlit_core::assets::texture_loader::register_jxl_hook();
-    for kind in PackKind::all() {
-        tiles::ensure_pack(&cache, kind, &cube, &tiles::GEOMETRY, &cancel)
-            .unwrap_or_else(|e| panic!("build the {kind:?} pack: {e:?}"));
-    }
+    ensure_year(&cache, &cube, &tiles::GEOMETRY);
     Ok((cube, cache))
 });
 

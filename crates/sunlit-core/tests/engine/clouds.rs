@@ -17,9 +17,10 @@ use sunlit_core::scene::scene_time::{SceneTime, instant_of_override};
 use crate::clouds_variant::wait_for_cloud_size;
 use crate::cube::CubeFixture;
 use crate::groups::surface;
-use crate::harness::{Harness, TIMEOUT, gpu, on_day, test_params};
+use crate::harness::{Harness, TIMEOUT, on_day, test_params};
 use crate::sinks::{RecordingSink, screen};
 use crate::support;
+use crate::turns::{gpu, shared_gpu};
 
 /// The size the cloud cases export at. Small on purpose: what they measure is
 /// the mean of one window, not a picture.
@@ -114,7 +115,7 @@ fn with_a_lit_night_ground(params: &SceneParams) -> SceneParams {
 /// density of one.
 #[test]
 fn a_night_side_cloud_is_brighter_than_the_land_under_it() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     let params = SceneParams {
         night_gamma: 1.5,
@@ -158,7 +159,7 @@ fn a_night_side_cloud_is_brighter_than_the_land_under_it() {
 /// difference is the layer's own shading.
 #[test]
 fn a_dayside_cloud_is_brighter_than_a_night_side_one_over_the_grid() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
 
     let mut means = Vec::new();
@@ -184,7 +185,7 @@ fn a_dayside_cloud_is_brighter_than_a_night_side_one_over_the_grid() {
 /// would be the layer's own shading.
 #[test]
 fn day_and_night_light_the_clouds_evenly() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     let read = |mode: i32, hour: f32| {
         let pixels = harness.picture(&cloud_case_params(mode, OPEN_OCEAN, hour), CLOUD_CASE_SIZE);
@@ -229,7 +230,7 @@ fn day_and_night_light_the_clouds_evenly() {
 /// `fs_cloud` holds the base off zero, so this is the shape that reaches it.
 #[test]
 fn an_opacity_at_zero_switches_off_only_its_own_hemisphere() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     let base = with_a_lit_night_ground(&cloud_case_params(3, OPEN_OCEAN, midnight_at(OPEN_OCEAN)));
     let read = |day: f32, night: f32| {
@@ -271,7 +272,7 @@ fn an_opacity_at_zero_switches_off_only_its_own_hemisphere() {
 /// ground by ignoring the slider would pass the first assertion alone.
 #[test]
 fn the_night_opacity_reaches_full_cover() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = surface(&gpu);
     // A uniform map is all background, so haze removal would take the deck
     // this case measures off entirely.
@@ -393,9 +394,7 @@ impl CloudSource for CountingClouds {
 /// Wait out one whole engine iteration and hand back the `drawn` of every
 /// `CloudsSettled` among the events so far, dropping the rest.
 fn clouds_settled(harness: &Harness) -> Vec<bool> {
-    for _ in 0..2 {
-        let _ = harness.engine.memory_report();
-    }
+    harness.finish_a_tick();
     harness
         .events
         .try_iter()
@@ -574,52 +573,65 @@ const FIRST_RETRY: Duration = Duration::from_secs(15);
 /// Day mode reads the mask itself, for the ocean color, so a publish waits for
 /// it whether the cloud layer is drawn or not. Every pack but the mask's is
 /// built beforehand, and the mask's build is held at the gate.
-#[test]
-fn a_day_publish_waits_for_the_mask_whatever_the_clouds() {
-    let _gpu = gpu();
-    for clouds in [false, true] {
-        let fixture = CubeFixture::new(&format!("engine_clouds_mask_{clouds}"));
-        let textures = CubeTextures::resolve(&fixture.dir.join("textures"));
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        for kind in PackKind::all().filter(|&kind| kind != PackKind::Mask) {
-            tiles::ensure_pack(&fixture.cache(), kind, &textures, &tiles::FIXTURE, &cancel)
-                .expect("build the pack");
-        }
-        let gate = BuildGate::default();
-        gate.hold();
-        let sink = Arc::new(RecordingSink::new(vec![screen("only", 0, 64, 32, true)]));
-        let sink_for_config = Arc::clone(&sink);
-        let harness = Harness::start(|config| {
-            fixture.configure(config);
-            config.wallpaper = sink_for_config;
-            config.params = SceneParams {
-                texture_index: 1,
-                ..switched(clouds)
-            };
-            config.build_gate = gate.clone();
-        });
-
-        harness.engine.send(EngineCommand::RenderWallpaperNow);
-        let deadline = std::time::Instant::now() + HELD;
-        let mut published = None;
-        while let Ok(event) = harness.events.recv_deadline(deadline) {
-            if let EngineEvent::WallpaperSet(result) = event {
-                published = Some(result);
-                break;
-            }
-        }
-        assert!(
-            published.is_none(),
-            "a Day publish went out without the mask, clouds {clouds}"
-        );
-        gate.open();
-        assert!(harness.wait_for_publish().is_ok());
-        assert_eq!(sink.publications().len(), 1, "clouds {clouds}");
+fn a_day_publish_waits_for_the_mask(clouds: bool) {
+    let fixture = CubeFixture::new(&format!("engine_clouds_mask_{clouds}"));
+    let textures = CubeTextures::resolve(&fixture.dir.join("textures"));
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    for kind in PackKind::all().filter(|&kind| kind != PackKind::Mask) {
+        tiles::ensure_pack(&fixture.cache(), kind, &textures, &tiles::FIXTURE, &cancel)
+            .expect("build the pack");
     }
+    let gate = BuildGate::default();
+    gate.hold();
+    let sink = Arc::new(RecordingSink::new(vec![screen("only", 0, 64, 32, true)]));
+    let sink_for_config = Arc::clone(&sink);
+    let harness = Harness::start(|config| {
+        fixture.configure(config);
+        config.wallpaper = sink_for_config;
+        config.params = SceneParams {
+            texture_index: 1,
+            ..switched(clouds)
+        };
+        config.build_gate = gate.clone();
+    });
+
+    harness.engine.send(EngineCommand::RenderWallpaperNow);
+    let deadline = std::time::Instant::now() + HELD;
+    let mut published = None;
+    while let Ok(event) = harness.events.recv_deadline(deadline) {
+        if let EngineEvent::WallpaperSet(result) = event {
+            published = Some(result);
+            break;
+        }
+    }
+    assert!(
+        published.is_none(),
+        "a Day publish went out without the mask, clouds {clouds}"
+    );
+    gate.open();
+    assert!(harness.wait_for_publish().is_ok());
+    assert_eq!(sink.publications().len(), 1, "clouds {clouds}");
+}
+
+#[test]
+fn a_day_publish_waits_for_the_mask_with_the_clouds_off() {
+    let _gpu = gpu();
+    a_day_publish_waits_for_the_mask(false);
+}
+
+#[test]
+fn a_day_publish_waits_for_the_mask_with_the_clouds_on() {
+    let _gpu = gpu();
+    a_day_publish_waits_for_the_mask(true);
 }
 
 /// How long the held publish is watched for, on the wall clock.
 const HELD: Duration = Duration::from_secs(3);
+
+/// How long a publish that nothing holds may take on the wall clock: well past
+/// what a loaded machine needs, and short of the wait that would let a held one
+/// go.
+const UNHELD: Duration = CLOUD_WAIT.checked_div(2).expect("half the wait");
 
 /// The banded fixture map, with every fetch held until the case lets it
 /// through, as a slow download would be, or lets it fail, as a dropped
@@ -774,14 +786,6 @@ fn publish_within(harness: &Harness, within: Duration) -> Option<Result<String, 
     None
 }
 
-/// Two full iterations of the engine's loop, so that a command sent before has
-/// been taken and the tick after it has run.
-fn let_the_engine_loop(harness: &Harness) {
-    for _ in 0..2 {
-        let _ = harness.engine.memory_report();
-    }
-}
-
 /// The picture the last publish handed the only screen.
 fn last_picture(sink: &RecordingSink) -> Arc<Frame> {
     sink.publications().last().expect("a publication").frames[0]
@@ -854,7 +858,7 @@ fn a_wallpaper_does_not_wait_on_a_first_poll_that_failed() {
     );
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(
         publish_within(&harness, QUIET).is_none(),
         "the premise: the wallpaper is held while the first poll is out"
@@ -905,7 +909,7 @@ fn a_wallpaper_waits_for_the_clouds_no_longer_than_the_wait() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(
         publish_within(&harness, QUIET).is_none(),
         "no time has passed"
@@ -948,13 +952,13 @@ fn a_second_wallpaper_waits_for_the_clouds_as_long_as_the_first() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(publish_within(&harness, QUIET).is_none());
     harness.advance(&clock, CLOUD_WAIT);
     assert_eq!(publish_within(&harness, TIMEOUT), Some(Ok(String::new())));
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(
         publish_within(&harness, QUIET).is_none(),
         "the second wallpaper went out at once on the first one's wait"
@@ -1023,7 +1027,7 @@ fn a_cube_that_is_not_resident_starts_the_cloud_wait_over() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(publish_within(&harness, QUIET).is_none());
     let short = Duration::from_secs(1);
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
@@ -1034,14 +1038,14 @@ fn a_cube_that_is_not_resident_starts_the_cloud_wait_over() {
         .send(EngineCommand::UpdateParams(Box::new(day_scene_on(
             SEPTEMBER_5,
         ))));
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(
         publish_within(&harness, QUIET).is_none(),
         "the premise: September's floor holds the wallpaper"
     );
     gate.open();
     harness.wait_for_textures("September");
-    let_the_engine_loop(&harness);
+    harness.finish_a_tick();
     assert!(publish_within(&harness, QUIET).is_none());
 
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
@@ -1077,7 +1081,7 @@ fn a_wallpaper_does_not_wait_for_a_layer_that_is_not_drawn() {
         );
         harness.engine.send(EngineCommand::RenderWallpaperNow);
         assert_eq!(
-            publish_within(&harness, HELD),
+            publish_within(&harness, UNHELD),
             Some(Ok(String::new())),
             "{what}: the wallpaper waited"
         );
@@ -1110,7 +1114,7 @@ fn a_later_cloud_poll_does_not_hold_a_wallpaper() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     assert_eq!(
-        publish_within(&harness, HELD),
+        publish_within(&harness, UNHELD),
         Some(Ok(String::new())),
         "a poll in flight held the wallpaper"
     );
@@ -1137,7 +1141,7 @@ fn switching_the_layer_off_releases_a_waiting_wallpaper() {
         .engine
         .send(EngineCommand::UpdateParams(Box::new(switched(false))));
     assert_eq!(
-        publish_within(&harness, HELD),
+        publish_within(&harness, UNHELD),
         Some(Ok(String::new())),
         "the wallpaper still waited for a layer that is off"
     );

@@ -20,11 +20,13 @@ use sunlit_core::renderer::residency::{Output, Request, Residency, Surfaces};
 use sunlit_core::renderer::surface_sampler_descriptor;
 use sunlit_core::renderer::tiles::TileId;
 
-use crate::harness::{Harness, TIMEOUT, gpu};
+use crate::harness::{Harness, TIMEOUT};
+use crate::packs::build_every_pack;
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
 use crate::textures::blend_params;
 use crate::tiles::{EARTH, damage_the_day_tiles, day_over, settled, start, tile_report};
+use crate::turns::gpu;
 
 /// The screen every publish here is made for.
 const SCREEN: (u32, u32) = (1920, 1080);
@@ -479,16 +481,6 @@ fn the_tile_wait_is_not_renewed_by_the_packs_of_other_months() {
     );
 }
 
-/// Every pack of the year, built into `dir`'s cache before the engine starts.
-pub(crate) fn build_every_pack(dir: &ScratchDir) {
-    let textures = sunlit_core::assets::cube_layout::CubeTextures::resolve(&dir.join("textures"));
-    let cancel = std::sync::atomic::AtomicBool::new(false);
-    for kind in PackKind::all() {
-        tiles::ensure_pack(&dir.join("cache"), kind, &textures, &EARTH, &cancel)
-            .expect("build the pack");
-    }
-}
-
 /// The tile wait counts from when the cubes are resident, and starts over
 /// when the month in force changes: none of the new month's tiles could be
 /// read before. Every pack is built beforehand, so the new floor is resident
@@ -616,8 +608,7 @@ fn a_publish_during_an_excursion_in_another_month(name: &str, shown: bool) {
     let mut frames = 0;
     for _ in 0..4 {
         rig.harness.advance(&rig.clock, TICK);
-        let _ = rig.harness.engine.memory_report();
-        let _ = rig.harness.engine.memory_report();
+        rig.harness.finish_a_tick();
         while let Ok(event) = rig.harness.events.try_recv() {
             frames += usize::from(matches!(event, EngineEvent::PreviewFrame { .. }));
         }
@@ -1097,7 +1088,7 @@ fn a_drag_converges_to_the_one_pixel_set_within_half_a_second_of_stopping() {
         rig.harness
             .engine
             .send(EngineCommand::UpdateParams(Box::new(scene)));
-        std::thread::sleep(TICK);
+        rig.harness.finish_a_tick();
         let report = tile_report(&rig.harness);
         if step > 1 {
             assert!(
@@ -1114,31 +1105,29 @@ fn a_drag_converges_to_the_one_pixel_set_within_half_a_second_of_stopping() {
         "the textures were ready during a drag"
     );
 
+    // A tick for every step of the clock, or the clock would outrun the
+    // tick that draws the last move, which is what the pause counts from.
+    rig.harness.finish_a_tick();
     let mut since = Duration::ZERO;
-    let mut ready = false;
-    let converged = loop {
-        let report = tile_report(&rig.harness);
-        while let Ok(event) = rig.harness.events.try_recv() {
-            ready |= matches!(event, EngineEvent::TexturesReady);
-        }
-        if report.drag.is_none() && missing(&report) == 0 {
-            break report;
-        }
+    while tile_report(&rig.harness).drag.is_some() {
         assert!(
             since < Duration::from_millis(500),
-            "not converged {since:?} after the drag stopped: {report:#?}"
+            "still a drag {since:?} after its last move"
         );
         rig.harness.advance(&rig.clock, TICK);
-        std::thread::sleep(TICK);
+        rig.harness.finish_a_tick();
         since += TICK;
-    };
+    }
+    // The clock stands still from here, so every read the set still needs has
+    // to have been asked for by now, however long the disk takes over it.
+    let converged = report_when(&rig.harness, "the tiles after the drag", |r| {
+        missing(r) == 0
+    });
     println!(
         "a drag of 5 degrees a tick converged {since:?} after it stopped, {} tiles in view",
         converged.in_view
     );
-    if !ready {
-        rig.harness.wait_for_textures("readiness after the drag");
-    }
+    rig.harness.wait_for_textures("readiness after the drag");
 }
 
 /// With no cube to draw, which is a checkout without its LFS objects or an
@@ -1169,7 +1158,7 @@ fn without_a_cube_a_publish_in_blend_mode_goes_out_and_no_textures_are_ready() {
     };
     assert!(published.is_ok(), "the publish should have gone out");
     assert_eq!(sink.publications().len(), 1, "exactly one publish");
-    let _ = harness.engine.memory_report();
+    harness.finish_a_tick();
     ready |= std::iter::from_fn(|| harness.events.try_recv().ok())
         .any(|event| matches!(event, EngineEvent::TexturesReady));
     assert!(!ready, "nothing is ready without a cube in Blend mode");

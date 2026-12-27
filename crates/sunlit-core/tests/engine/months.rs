@@ -21,11 +21,12 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::renderer::tiles::TileId;
 use sunlit_core::scene::month::{month_ahead, month_in_force};
 
-use crate::harness::{Harness, TIMEOUT, gpu, test_params};
-use crate::readiness::build_every_pack;
+use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::packs::build_every_pack;
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, difference, settled, start, tile_report};
+use crate::turns::gpu;
 
 /// Longer than the engine stays busy after a frame, so a tick after the mock
 /// clock moves this far finds it idle.
@@ -398,7 +399,7 @@ fn a_floor_made_resident_while_idle_draws_no_frame() {
     harness.settle();
 
     wait_for_every_floor(&harness, Some(&clock));
-    let _ = harness.engine.memory_report();
+    harness.finish_a_tick();
     assert_eq!(
         harness.drained_frame(Duration::ZERO),
         None,

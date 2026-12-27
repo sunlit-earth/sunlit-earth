@@ -11,11 +11,12 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::params::SceneParams;
 
 use crate::clouds_variant::wait_for_cloud_size;
-use crate::harness::{Gpu, Harness, test_params};
+use crate::harness::{Harness, test_params};
 use crate::sinks::{RecordingSink, two_screens};
 use crate::support;
 use crate::test_support::{self, ScratchDir};
 use crate::textures::blend_params;
+use crate::turns::{Gpu, Group};
 
 /// The preview's size for every group here, and the size the cases that read
 /// pixels export at.
@@ -108,7 +109,8 @@ static PLAIN: LazyLock<Plain> = LazyLock::new(|| {
     }
 });
 
-pub(crate) fn plain(_gpu: &Gpu) -> &'static Plain {
+pub(crate) fn plain(gpu: &Gpu) -> &Plain {
+    gpu.join(Group::Plain);
     let group = &*PLAIN;
     group.harness.reset();
     group.sink.reset(two_screens());
@@ -153,7 +155,8 @@ static WATCHING: LazyLock<Watching> = LazyLock::new(|| {
     }
 });
 
-pub(crate) fn watching(_gpu: &Gpu) -> &'static Watching {
+pub(crate) fn watching(gpu: &Gpu) -> &Watching {
+    gpu.join(Group::Watching);
     let group = &*WATCHING;
     group.harness.reset();
     group.sink.reset(two_screens());
@@ -235,7 +238,8 @@ static SURFACE: LazyLock<Surface> = LazyLock::new(|| {
     }
 });
 
-pub(crate) fn surface(_gpu: &Gpu) -> &'static Surface {
+pub(crate) fn surface(gpu: &Gpu) -> &Surface {
+    gpu.join(Group::Surface);
     let group = &*SURFACE;
     // Blend mode before the setting, so a reload the restored setting starts
     // is waited for in the mode the next case begins in.
@@ -287,7 +291,8 @@ static SKY: LazyLock<Sky> = LazyLock::new(|| {
     Sky { harness }
 });
 
-pub(crate) fn sky(_gpu: &Gpu) -> &'static Sky {
+pub(crate) fn sky(gpu: &Gpu) -> &Sky {
+    gpu.join(Group::Sky);
     let group = &*SKY;
     group.harness.reset();
     group
@@ -334,7 +339,8 @@ static LANDMARK_SKY: LazyLock<Landmark> = LazyLock::new(|| {
     Landmark { harness }
 });
 
-pub(crate) fn landmark_sky(_gpu: &Gpu) -> &'static Landmark {
+pub(crate) fn landmark_sky(gpu: &Gpu) -> &Landmark {
+    gpu.join(Group::Landmark);
     let group = &*LANDMARK_SKY;
     group.harness.reset();
     group

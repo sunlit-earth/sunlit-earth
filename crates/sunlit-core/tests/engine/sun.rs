@@ -3,7 +3,8 @@
 use sunlit_core::params::SceneParams;
 
 use crate::groups::{FRAME, plain};
-use crate::harness::{Harness, gpu, test_params};
+use crate::harness::{Harness, test_params};
+use crate::turns::shared_gpu;
 
 /// A night-side framing at a longitude chosen for where the Sun lands.
 ///
@@ -64,7 +65,7 @@ fn sun_off_and_on_at(harness: &Harness, params: &SceneParams, glow: f32) -> (Vec
 /// by the same factor, which at the saturated squash here is 98.7 pixels.
 #[test]
 fn a_sun_behind_the_painted_globe_paints_nothing() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let (off, on) = sun_off_and_on(plain(&gpu), 176.0);
     let differing = off
         .as_chunks::<4>()
@@ -81,7 +82,7 @@ fn a_sun_behind_the_painted_globe_paints_nothing() {
 
 #[test]
 fn zero_sun_glow_takes_the_sun_out_of_the_frame() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let (off, on) = sun_off_and_on(plain(&gpu), 160.0);
     let mut painted = 0_usize;
     for (index, (dark, lit)) in off
@@ -110,7 +111,7 @@ fn zero_sun_glow_takes_the_sun_out_of_the_frame() {
 
 #[test]
 fn a_sun_grazing_the_limb_turns_the_glare_warm() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     // What each longitude adds to its own sun-off frame, summed per channel.
     // Comparing that against the other longitude's would compare two different
@@ -171,7 +172,7 @@ fn sun_light(harness: &Harness, params: &SceneParams) -> (usize, u64) {
 /// 3527 pixels, and 558 of them with the exposure gain taken out.
 #[test]
 fn a_sliver_of_sun_over_the_limb_still_glares() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let (painted, _) = sun_light(plain(&gpu), &sun_params(172.0));
     assert!(
         painted > 2000,
@@ -189,7 +190,7 @@ fn a_sliver_of_sun_over_the_limb_still_glares() {
 /// because the brightest of the glare is clipped at both.
 #[test]
 fn the_glare_peaks_as_the_disk_clears_the_horizon() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let (_, at_the_zone) = sun_light(harness, &sun_params(168.0));
     let (_, well_clear) = sun_light(harness, &sun_params(160.0));
@@ -209,7 +210,7 @@ fn the_glare_peaks_as_the_disk_clears_the_horizon() {
 /// against the 2.74 the case above gets at the default.
 #[test]
 fn the_physical_exposure_has_no_peak() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let flat = |longitude: f32| {
         let mut params = sun_params(longitude);
@@ -282,7 +283,7 @@ fn sunrise_excess(harness: &Harness, longitude: f32) -> i64 {
 /// the same two are 381 and 31221, an eighty-second.
 #[test]
 fn the_sunrise_band_arrives_with_the_suns_image() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let no_sun_to_see = sunrise_excess(harness, 163.353_15);
     let image_at_the_limb = sunrise_excess(harness, 117.658_22);
@@ -327,7 +328,7 @@ fn a_pan_past_the_frame_corner_still_draws_the_sun() {
         (painted, brightest)
     }
 
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let mut framed = sun_params(68.0);
     assert_eq!(
@@ -364,7 +365,7 @@ fn a_pan_past_the_frame_corner_still_draws_the_sun() {
 /// pixels and the glare without it gains at most 52.
 #[test]
 fn an_enlarged_disk_reaching_the_frame_corner_is_drawn() {
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let mut framed = sun_params(105.0);
     framed.sun_size = 8.0;
     framed.sun_rays = 0.0;
@@ -411,7 +412,7 @@ fn a_pan_slides_the_composite_without_shearing_it() {
         params.camera.offset_x = offset_x * 2.0;
         params
     };
-    let gpu = gpu();
+    let gpu = shared_gpu();
     let harness = plain(&gpu);
     let (width, height) = FRAME;
     let centered = harness.picture(&panned_params(0.0), FRAME);

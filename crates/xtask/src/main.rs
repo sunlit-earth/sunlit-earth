@@ -459,6 +459,7 @@ fn wsl_ready(runner: &dyn runner::Runner, windows: &facts::WindowsFacts) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::release::platform::Platform;
     use clap::CommandFactory;
 
     /// The two teardowns take their own enum, because `all` is not an image and
@@ -490,6 +491,39 @@ mod tests {
         assert_eq!(named.len(), Image::ALL.len() + 1);
     }
 
+    /// The commands are built on the other modules and never the reverse. An
+    /// import the wrong way compiles like any other, so this reads the sources,
+    /// tests included.
+    #[test]
+    fn nothing_the_commands_are_built_on_imports_from_them() {
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("a source directory") {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let src = store::repo_root().join("crates").join("xtask").join("src");
+        for module in ["guest", "host", "provider", "release", "session", "store"] {
+            let mut files = Vec::new();
+            sources(&src.join(module), &mut files);
+            assert!(!files.is_empty(), "{module} has no sources");
+            for file in files {
+                let text = std::fs::read_to_string(&file).expect("a source file");
+                for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                    assert!(
+                        !line.contains("crate::commands") && !line.contains("commands::"),
+                        "{} takes something from the commands: {line}",
+                        file.display()
+                    );
+                }
+            }
+        }
+    }
+
     /// A flag nobody documented is a flag nobody finds. Both documents spell
     /// `dist` out in one line, and the line has to be the command as it is:
     /// `--allow-expired-image` was in neither until this test asked.
@@ -502,7 +536,7 @@ mod tests {
     #[test]
     fn the_docs_spell_out_every_flag_bundle_takes() {
         let usage = check_usage_lines("bundle", 4, &["CLAUDE.md"]);
-        for platform in <crate::release::platform::Platform as clap::ValueEnum>::value_variants() {
+        for platform in <Platform as clap::ValueEnum>::value_variants() {
             let slug = platform.slug();
             assert!(
                 usage.contains(slug),

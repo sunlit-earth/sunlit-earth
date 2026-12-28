@@ -19,6 +19,7 @@ pub mod memory;
 pub mod memory_report;
 pub mod params;
 pub mod renderer;
+mod sample_count;
 pub mod scene;
 #[cfg(test)]
 mod test_support;

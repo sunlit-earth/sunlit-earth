@@ -9,7 +9,6 @@ mod frame;
 mod gpu_setup;
 mod render_pass;
 pub mod residency;
-mod sizing;
 mod slots;
 mod surface;
 mod texture_routing;
@@ -17,13 +16,12 @@ mod textures;
 pub mod tiles;
 pub mod uniforms;
 
+pub use crate::sample_count::build_aa_options;
 pub use gpu_setup::{PassSetup, Pipelines, Placeholders, shader_source};
 pub use render_pass::read_texture_rgba8;
-pub use sizing::build_aa_options;
 pub use slots::{SlotLayout, TEXTURE_LABELS};
 pub use surface::surface_sampler_descriptor;
 
-pub(crate) use sizing::resolve_sample_count;
 pub(crate) use surface::{SurfaceFormats, SurfaceLayer};
 
 use std::path::PathBuf;

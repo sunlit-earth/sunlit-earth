@@ -32,9 +32,9 @@ use crate::display::layout;
 use crate::params::{OutputParams, SceneParams};
 use crate::renderer::residency::{Output, surfaces_for};
 use crate::renderer::{
-    RenderOutcome, Renderer, RendererConfig, SlotLayout, SurfaceFormats, resolve_sample_count,
-    surface_sampler_descriptor,
+    RenderOutcome, Renderer, RendererConfig, SlotLayout, SurfaceFormats, surface_sampler_descriptor,
 };
+use crate::sample_count::resolve_sample_count;
 use crate::scene::framing::{self, Framing};
 use crate::scene::sky::{self, SkyState};
 

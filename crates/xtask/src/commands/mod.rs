@@ -1,8 +1,8 @@
 //! The user-facing commands, one module per subcommand.
 //!
-//! Each stays thin: decisions live in the domain modules (`host`, `store`,
-//! `provider`, `guest`) and everything effectful goes through
-//! `runner::Runner`.
+//! What several commands need lives in the modules below them (`host`, `store`,
+//! `provider`, `guest`, `session`, `release`), which import nothing from here,
+//! and everything effectful goes through `runner::Runner`.
 
 pub mod bake_icon;
 pub mod bake_licenses;

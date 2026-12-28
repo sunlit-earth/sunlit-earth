@@ -213,7 +213,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 
 ## Departures
 
-None yet.
+1. **Pushes and CI runs need no separate approval.** At kickoff the maintainer allowed pushing `refactor/quality` and running CI jobs on it whenever a gate needs one, and asked for a draft pull request from the start. The approvals in the gate table for waves 3 and 4 are thereby given. Job branches are not pushed.
 
 ## Validation record
 

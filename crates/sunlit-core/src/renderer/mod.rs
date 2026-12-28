@@ -28,10 +28,10 @@ use std::path::PathBuf;
 
 use tracing::debug;
 
-use crate::assets::cloud_fetcher::NotifyFn;
 use crate::assets::mailbox::TextureMailbox;
 use crate::assets::tiles::{Geometry, Pack, PackKind};
 use crate::memory_report::{ExpectedTexture, MemoryReport};
+use crate::notify::NotifyFn;
 use crate::params::{OutputParams, SceneParams};
 use crate::scene::sky::{PlanetKind, SkyState};
 

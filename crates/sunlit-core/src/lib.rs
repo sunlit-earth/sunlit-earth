@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod image_file;
 pub mod memory;
 pub mod memory_report;
+mod notify;
 pub mod params;
 pub mod renderer;
 mod sample_count;

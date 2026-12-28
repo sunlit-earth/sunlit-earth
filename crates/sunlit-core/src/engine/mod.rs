@@ -304,7 +304,7 @@ impl Engine {
         // blocks, which the transcoder's notify callback relies on: it runs on
         // a thread that dropping the transcoder joins.
         let poke_tx = command_tx.clone();
-        let notify: crate::assets::cloud_fetcher::NotifyFn = Arc::new(move || {
+        let notify: crate::notify::NotifyFn = Arc::new(move || {
             let _ = poke_tx.send(EngineCommand::Poke);
         });
 
@@ -1497,7 +1497,7 @@ fn start_surface(
     cache_dir: Option<&std::path::PathBuf>,
     mut transcoder: TranscoderConfig,
     now: Duration,
-    wake: &crate::assets::cloud_fetcher::NotifyFn,
+    wake: &crate::notify::NotifyFn,
     tiles: &LoaderConfig,
 ) -> Option<SurfaceFeed> {
     if !transcoder.textures.is_complete() {

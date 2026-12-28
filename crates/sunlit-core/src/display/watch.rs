@@ -5,6 +5,8 @@
 //! on the main thread's run loop on macOS. It has no opinion about what a hint
 //! means: whether anything actually changed is settled by asking
 //! [`super::monitors`] again, which is the engine's job and not this module's.
+//! The closure may run for changes that turn out to be nothing, so it has to be
+//! cheap about a hint that leads nowhere.
 //!
 //! Nothing already in the process could be reused. winit selects `RandR` input on
 //! the root for its own monitor cache and surfaces no event for it, and handles
@@ -17,8 +19,6 @@
 //! A watcher that cannot start is not an error: the monitor list is re-queried
 //! on every publish either way.
 
-use std::sync::Arc;
-
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -26,11 +26,7 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-/// Called once per hint the platform gives, on the thread it arrives on.
-///
-/// It may run for changes that turn out to be nothing, so a consumer has to be
-/// cheap about a hint that leads nowhere.
-pub type NotifyFn = Arc<dyn Fn() + Send + Sync>;
+pub use crate::notify::NotifyFn;
 
 #[cfg(target_os = "linux")]
 pub use linux::{Watcher, start};

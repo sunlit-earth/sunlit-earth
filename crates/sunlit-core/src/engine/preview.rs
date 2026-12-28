@@ -162,9 +162,11 @@ pub(super) fn preview_screen_of(
 /// Clamp a requested preview size to the tier's cap, keeping the aspect ratio
 /// as closely as whole pixels allow, and never below one pixel either way.
 ///
-/// Every preview frame drawn after a [`EngineCommand::SetPreviewSize`] of
-/// `requested` has this size, which is how a client tells the frame for the
-/// size it sent last from one drawn before.
+/// Every preview frame drawn after a [`SetPreviewSize`] of `requested` has this
+/// size, which is how a client tells the frame for the size it sent last from
+/// one drawn before.
+///
+/// [`SetPreviewSize`]: super::EngineCommand::SetPreviewSize
 #[must_use]
 pub fn preview_target_size(requested: (u32, u32), quality: QualityTier) -> (u32, u32) {
     let (mut w, mut h) = requested;

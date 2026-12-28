@@ -38,6 +38,24 @@ pub fn vnc_port(display: u16) -> u16 {
     VNC_BASE_PORT + display
 }
 
+/// The QMP port the Windows template opens for the boot key, and the one a
+/// build presses it on. Not the 4444 a running guest uses, so a build and a
+/// guest cannot collide.
+pub const BUILD_QMP_PORT: u16 = 4445;
+
+/// The QEMU accelerator to ask Packer for.
+///
+/// WHPX on Windows is the same "Windows Hypervisor Platform" feature the doctor
+/// checks for, and it coexists with `Hyper-V` because it runs on top of it. A
+/// host with neither still builds, just slowly, which is better than refusing.
+pub fn accelerator_for(host: HostOs) -> &'static str {
+    match host {
+        HostOs::Windows => "whpx",
+        HostOs::Linux => "kvm",
+        HostOs::Other => "none",
+    }
+}
+
 /// How far past its preferred port a pick may walk before giving up.
 ///
 /// Windows reserves ports in blocks of 100, so a walk has to clear one block
@@ -712,7 +730,7 @@ impl<'a> QemuProvider<'a> {
             image,
             memory_mb,
             cpus,
-            accelerator: crate::commands::build_image::accelerator_for(self.host).to_owned(),
+            accelerator: accelerator_for(self.host).to_owned(),
             ssh_port: if state.ssh_port == 0 {
                 SSH_PORT
             } else {

@@ -44,16 +44,6 @@ pub const FINALIZE_SCRIPT: &str = "scripts/finalize.ps1";
 /// How long to wait for the guest's SSH server after the boot.
 pub const BOOT_TIMEOUT: Duration = Duration::from_mins(10);
 
-/// Where `toolchain.ps1` puts libclang, and therefore what a build job in this
-/// layer points `LIBCLANG_PATH` at.
-///
-/// A constant rather than a search, because the search is what bindgen would do
-/// and what it does badly: with nothing to go on it looks for a clang
-/// installation, and this layer deliberately has only the one DLL and the
-/// headers beside it. `the_layer_puts_libclang_where_the_job_looks_for_it` reads
-/// both scripts and this constant, since nothing else connects them.
-pub const LIBCLANG_DIR: &str = r"C:\tools\llvm\bin";
-
 /// Where a script is copied to inside a Windows guest.
 ///
 /// Copied rather than encoded onto the command line, for the reason
@@ -565,6 +555,7 @@ fn left_behind(image: Image, state: &RunState) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::guest::builder::LIBCLANG_DIR;
 
     #[test]
     fn the_guest_runs_the_script_with_the_channel_as_its_argument() {

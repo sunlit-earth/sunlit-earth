@@ -223,7 +223,7 @@ fn handing_over_a_windows_guest_says_what_the_app_needs_in_it() {
     assert!(
         text.contains(&format!(
             "SLINT_BACKEND={}",
-            crate::commands::e2e::WINDOWS_SLINT_BACKEND
+            crate::guest::handover::WINDOWS_SLINT_BACKEND
         )),
         "{text}"
     );

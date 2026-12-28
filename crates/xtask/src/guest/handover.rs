@@ -21,7 +21,6 @@
 //! and until this existed the first person handed a KDE guest had nowhere to
 //! look for the app.
 
-use crate::commands::e2e::WINDOWS_SLINT_BACKEND;
 use crate::guest::artifacts::{GuestPaths, shell_quote};
 use crate::provider::Provider;
 use crate::provider::target::{Image, ProviderKind, Target};
@@ -31,6 +30,27 @@ use crate::store::state::RunState;
 
 /// The launcher's name inside the guest, beside the staged binaries.
 pub const LAUNCHER: &str = "run-app.cmd";
+
+/// The Slint backend the Windows guest runs the app with.
+///
+/// A Hyper-V guest's synthetic display adapter offers no OpenGL, and Windows
+/// ships no software implementation of it, so Slint's default winit renderer
+/// (femtovg, which is GL) has nothing to initialize: the app dies with
+/// "Could not locate glCreateShader symbol" before its event loop starts, and
+/// every windowed case then times out waiting for the first frame. WARP covers
+/// wgpu and not this, because WARP is a Direct3D adapter and Slint asks for GL.
+///
+/// `winit-software` keeps the winit event loop, which is what the windowed cases
+/// are about, and swaps the renderer for Slint's CPU one: the same choice for
+/// Slint that WARP already is for wgpu in this guest. Slint parses the value as
+/// `<event loop>-<renderer>`, so this selects the software renderer by name
+/// rather than falling back to it; `renderer-software` is one of the crate's
+/// default features, so the renderer is compiled in.
+///
+/// The Linux guest needs no equivalent: Mesa is a software GL implementation
+/// and llvmpipe answers there, which is the same reason that guest has a GPU
+/// story for wgpu at all.
+pub const WINDOWS_SLINT_BACKEND: &str = "winit-software";
 
 /// What the desktop shortcuts are called.
 ///

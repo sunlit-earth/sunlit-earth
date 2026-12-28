@@ -169,13 +169,6 @@ fn a_tool_off_path_is_handed_to_packer_through_path() {
 }
 
 #[test]
-fn the_accelerator_follows_the_host() {
-    assert_eq!(accelerator_for(HostOs::Windows), "whpx");
-    assert_eq!(accelerator_for(HostOs::Linux), "kvm");
-    assert_eq!(accelerator_for(HostOs::Other), "none");
-}
-
-#[test]
 fn the_plan_points_packer_at_the_store_and_the_repo() {
     let plan = plan(&store(), Image::Linux, "whpx", None);
     assert!(plan.template_dir.ends_with("vm/linux") || plan.template_dir.ends_with(r"vm\linux"));

@@ -13,6 +13,10 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::guest::builder::{
+    BUILD_TIMEOUT, GUEST_TARGET_DIR, LIBCLANG_DIR, TOOLCHAIN_MARKER, archive_path, guest_archive,
+    missing_toolchain, toolchain_probe,
+};
 use crate::guest::cargo_json::{self, Artifact};
 use crate::guest::handover;
 use crate::provider;
@@ -439,8 +443,8 @@ pub fn worktree_archive_script(output: &Path) -> String {
 /// of a build directory that outlives one run, which is this one's.
 pub fn guest_build_job(channel: &str) -> String {
     let root = crate::provider::GUEST_ROOT_WINDOWS;
-    let target_dir = crate::commands::dist::GUEST_TARGET_DIR;
-    let libclang = crate::commands::build_layer::LIBCLANG_DIR;
+    let target_dir = GUEST_TARGET_DIR;
+    let libclang = LIBCLANG_DIR;
     let args = build_args().join(" ");
     format!(
         "@echo off\r\n\
@@ -518,7 +522,7 @@ fn write_worktree_archive(
     builder: Image,
     repo: &Path,
 ) -> Result<(PathBuf, u64), String> {
-    let archive = crate::commands::dist::archive_path(store, builder);
+    let archive = archive_path(store, builder);
     if let Some(parent) = archive.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
@@ -610,21 +614,15 @@ fn build_in_guest(
     // From here the guest exists, so nothing may return without deciding what
     // becomes of it.
     let outcome = (|| -> Result<HostArtifacts, String> {
-        let probe = session.provider.exec(
-            &session.state,
-            &crate::commands::dist::toolchain_probe(target),
-        )?;
-        if !probe
-            .stdout
-            .contains(crate::commands::dist::TOOLCHAIN_MARKER)
-        {
-            return Err(crate::commands::dist::missing_toolchain(builder));
+        let probe = session
+            .provider
+            .exec(&session.state, &toolchain_probe(target))?;
+        if !probe.stdout.contains(TOOLCHAIN_MARKER) {
+            return Err(missing_toolchain(builder));
         }
-        session.provider.copy_in(
-            &session.state,
-            &archive,
-            &crate::commands::dist::guest_archive(target),
-        )?;
+        session
+            .provider
+            .copy_in(&session.state, &archive, &guest_archive(target))?;
         let _ = std::fs::remove_file(&archive);
 
         println!("  building; cargo's own output follows");
@@ -635,7 +633,7 @@ fn build_in_guest(
             target,
             &guest_build_job(&pinned.channel),
             &store.job_scratch(builder),
-            crate::commands::dist::BUILD_TIMEOUT,
+            BUILD_TIMEOUT,
             Some(&mut tail),
         )?;
         let results = store.results_dir(builder);

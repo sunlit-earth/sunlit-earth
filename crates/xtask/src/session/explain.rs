@@ -12,11 +12,11 @@ use crate::util;
 /// `e2e --target windows-builder` is not something anyone can type.
 ///
 /// `dist` needs `--no-verify` on top of the flag, because
-/// `dist::keeps_guest` keeps the last
-/// guest of a run and one guest only: a run that verifies boots the desktop
-/// image after the builder, so `dist --target linux --keep` hands back a Debian
-/// desktop with no source tree in it. Dropping the verification makes the
-/// builder the last guest, which is the one this text is offering.
+/// `dist::keeps_guest` keeps the last guest of a run and one guest only: a run
+/// that verifies boots the desktop image after the builder, so
+/// `dist --target linux --keep` hands back a Debian desktop with no source tree
+/// in it. Dropping the verification makes the builder the last guest, which is
+/// the one this text is offering.
 pub fn keep_command(image: Image) -> String {
     if image.is_builder() {
         format!(
@@ -250,7 +250,7 @@ fn guest_environment_note(image: Image, staged: Staging) -> String {
              are in.",
             app = crate::guest::handover::APP_SHORTCUT.trim_end_matches(".lnk"),
             folder = crate::guest::handover::FOLDER_SHORTCUT.trim_end_matches(".lnk"),
-            backend = crate::commands::e2e::WINDOWS_SLINT_BACKEND
+            backend = crate::guest::handover::WINDOWS_SLINT_BACKEND
         ),
         // What must not be here is `vm up` on its own, which would be the
         // command that just ran: nothing changes until the thing that would

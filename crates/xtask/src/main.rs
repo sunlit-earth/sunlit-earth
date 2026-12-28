@@ -15,6 +15,8 @@ mod guest;
 mod host;
 mod provider;
 mod runner;
+#[cfg(test)]
+mod script_syntax;
 mod session;
 mod store;
 #[cfg(test)]

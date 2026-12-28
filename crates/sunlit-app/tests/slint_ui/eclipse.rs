@@ -54,7 +54,7 @@ fn following(window: &MainWindow) -> bool {
 }
 
 fn press_the_labeled(window: &MainWindow, label: &str) {
-    press_at(window, point_in(&the_labeled(window, label), 0.5, 0.5));
+    press_at(window, point_in(&the_button(window, label), 0.5, 0.5));
 }
 
 /// A window in eclipse mode at the peak of the eclipse nearest `near`, with
@@ -202,13 +202,13 @@ fn test_each_exit_ends_the_mode_and_leaves_the_camera_where_it_was() {
             window.invoke_camera_stick(CameraStick::Orbit, 0.0, 0.0, 0.0);
         }),
         ("the Sun-fixed switch", |window| {
-            the_button(window, "Fixed toward the Sun").invoke_accessible_default_action();
+            the_labeled(window, "Fixed toward the Sun").invoke_accessible_default_action();
         }),
         ("a date track pick", |window| {
             window.invoke_time_track(true, 0.95);
         }),
         ("date playback", |window| {
-            press_at(window, point_in(&the_labeled(window, "DATE"), 0.5, 0.5));
+            press_at(window, point_in(&the_button(window, "DATE"), 0.5, 0.5));
             press_the_labeled(window, "Play");
         }),
     ];
@@ -316,7 +316,7 @@ fn test_date_playback_and_a_date_skip_end_the_mode() {
     );
 
     let (window, _sent, _) = in_eclipse_mode(datetime!(2024-04-08 12:00 UTC));
-    press_at(&window, point_in(&the_labeled(&window, "DATE"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "DATE"), 0.5, 0.5));
     assert!(
         following(&window),
         "choosing the date's kind alone moved nothing"
@@ -407,7 +407,7 @@ fn test_the_panels_rows_outlive_the_frames_of_a_run() {
         .contacts;
     running_at(&window, 60);
     let phases = window.get_time_eclipse_panel().phases;
-    let row = point_in(&the_labeled(&window, "Partial begins"), 0.5, 0.5);
+    let row = point_in(&the_button(&window, "Partial begins"), 0.5, 0.5);
     hold_at(&window, row);
     frames(
         &window,
@@ -505,7 +505,7 @@ fn the_panels_layout(window: &MainWindow) -> PanelLayout {
     let buttons = ["Previous solar eclipse", "Next solar eclipse"]
         .iter()
         .map(|label| {
-            let button = the_labeled(window, label);
+            let button = the_button(window, label);
             let (at, size) = (button.absolute_position(), button.size());
             [at.x, at.y, size.width, size.height]
         })
@@ -544,7 +544,7 @@ fn test_the_panels_buttons_stay_put_between_kinds_of_eclipse() {
             assert!(button[3] >= 28.0, "a button {} px tall", button[3]);
         }
         approx::assert_relative_eq!(before.buttons[0][2], before.buttons[1][2]);
-        let next = point_in(&the_labeled(&window, "Next solar eclipse"), 0.5, 0.5);
+        let next = point_in(&the_button(&window, "Next solar eclipse"), 0.5, 0.5);
         press_at(&window, next);
         assert_eq!(the_time(&window), Some(partial));
         assert_eq!(
@@ -580,11 +580,11 @@ fn test_hints_stay_by_their_controls_with_the_eclipse_panel_open() {
     let panel = edges(&the_element(&window, "MainWindow::eclipse-panel"));
     let bar = edges(&the_element(&window, "MainWindow::time-bar"));
 
-    let hint = edges(&hint_over(&window, &the_labeled(&window, "Eclipse mode")));
+    let hint = edges(&hint_over(&window, &the_button(&window, "Eclipse mode")));
     approx::assert_relative_eq!(hint[3], bar[1] - 8.0, epsilon = 0.5);
 
     for label in ["Previous solar eclipse", "Next solar eclipse"] {
-        let button = the_labeled(&window, label);
+        let button = the_button(&window, label);
         let hint = edges(&hint_over(&window, &button));
         let button = edges(&button);
         assert!(hint[2] <= panel[0], "{label}: the hint covers the panel");

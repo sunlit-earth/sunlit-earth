@@ -7,6 +7,8 @@ use std::rc::Rc;
 use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use sunlit_core::config::AppConfig;
+use sunlit_earth::TrayIcon;
+use sunlit_earth::engine_client::EngineLink;
 use sunlit_earth::{CameraPositionSettings, DateTimeSettings, MainWindow, ui_callbacks};
 
 use crate::support::find::{edges, the_element};
@@ -229,23 +231,18 @@ pub(crate) fn idle_link() -> sunlit_earth::engine_client::EngineLink {
     sunlit_earth::engine_client::EngineLink::new(sender, vec!["None".to_owned()], vec![1])
 }
 
-/// A tray icon wired to `window` the way the app wires it, with the main
-/// window's auto-refresh change following into the tray as `app.rs` does.
-pub(crate) fn wired_tray(window: &MainWindow) -> sunlit_earth::TrayIcon {
-    let tray = sunlit_earth::TrayIcon::new().expect("the testing backend creates a tray icon");
-    sunlit_earth::tray::wire(
-        &tray,
-        window,
-        &idle_link(),
-        &sunlit_earth::about::AboutController::default(),
-    );
-    let window_weak = window.as_weak();
-    let tray_weak = tray.as_weak();
-    window.on_auto_refresh_changed(move || {
-        if let (Some(win), Some(tray)) = (window_weak.upgrade(), tray_weak.upgrade()) {
-            sunlit_earth::tray::follow_auto_refresh(&tray, win.get_auto_refresh_enabled());
-        }
-    });
+/// A tray icon wired to `window` the way the app wires it, with the window's
+/// auto-refresh controls running the app's own callbacks beside it.
+pub(crate) fn wired_tray(window: &MainWindow, link: &EngineLink) -> Rc<TrayIcon> {
+    scratch_user_state();
+    let tray = Rc::new(TrayIcon::new().expect("the testing backend creates a tray icon"));
+    let about = sunlit_earth::about::AboutController::default();
+    sunlit_earth::tray::wire(&tray, window, link, &about);
+    let shown = AppConfig {
+        auto_refresh_enabled: window.get_auto_refresh_enabled(),
+        ..AppConfig::default()
+    };
+    ui_callbacks::register_auto_refresh_callback(window, link, &shown, Some(Rc::clone(&tray)));
     tray
 }
 

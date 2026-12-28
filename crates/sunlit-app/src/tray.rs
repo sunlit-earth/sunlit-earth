@@ -301,18 +301,10 @@ pub fn create_tray(
     Some(tray)
 }
 
-/// Show the main window's auto-refresh state in the tray menu.
-///
-/// :param tray: the tray icon
-/// :param enabled: whether auto-refresh is on
-pub fn follow_auto_refresh(tray: &TrayIcon, enabled: bool) {
-    tray.set_auto_refresh_enabled(enabled);
-}
-
 /// Wire the tray's callbacks to the window, the engine and the About window,
 /// and have its two state items start from what the window shows.
 pub fn wire(tray: &TrayIcon, window: &MainWindow, engine: &EngineLink, about: &AboutController) {
-    follow_auto_refresh(tray, window.get_auto_refresh_enabled());
+    tray.set_auto_refresh_enabled(window.get_auto_refresh_enabled());
     tray.set_autostart_on(window.get_autostart_on());
     tray.set_autostart_available(window.get_autostart_available());
     crate::autostart::ui::register_tray(tray);

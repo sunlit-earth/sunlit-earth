@@ -7,7 +7,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
 
-use crate::support::find::{labelled, point_in, the_labelled};
+use crate::support::find::{labeled, point_in, the_control, the_element};
 use crate::support::input::{
     choose, drag_to, hold_at, key_down, key_up, let_pass, press_at, release_at, tap, view_toggles,
 };
@@ -48,7 +48,7 @@ fn holds(sent: &crossbeam_channel::Receiver<sunlit_core::engine::EngineCommand>)
 fn test_export_waits_for_the_scene() {
     let (window, sent) = export_sheet();
     assert_eq!(holds(&sent), [true]);
-    let export = the_labelled(&window, "Export", AccessibleRole::Button);
+    let export = the_control(&window, "Export", AccessibleRole::Button);
     assert_eq!(export.accessible_enabled(), Some(false));
     sunlit_earth::export::textures_ready();
     assert_eq!(export.accessible_enabled(), Some(true));
@@ -96,7 +96,7 @@ fn test_the_slider_follows_the_format_and_each_keeps_its_value() {
         state.invoke_format_chosen(index);
     };
     let sliders = |window: &MainWindow, label: &str| {
-        labelled(window, label)
+        labeled(window, label)
             .into_iter()
             .filter(|element| element.accessible_role() == Some(AccessibleRole::Slider))
             .count()
@@ -104,12 +104,12 @@ fn test_the_slider_follows_the_format_and_each_keeps_its_value() {
 
     choose_format(0);
     assert_eq!(sliders(&window, "Quality"), 0);
-    the_labelled(&window, "Compression", AccessibleRole::Slider).set_accessible_value("0");
+    the_control(&window, "Compression", AccessibleRole::Slider).set_accessible_value("0");
     let png = state.get_png_level();
 
     choose_format(1);
     assert_eq!(sliders(&window, "Compression"), 0);
-    the_labelled(&window, "Quality", AccessibleRole::Slider).set_accessible_value("42");
+    the_control(&window, "Quality", AccessibleRole::Slider).set_accessible_value("42");
     approx::assert_relative_eq!(state.get_jpeg_quality(), 42.0);
 
     choose_format(0);
@@ -130,8 +130,8 @@ fn test_the_size_fields_pick_their_entry_and_swap() {
     assert_eq!(sizes.last().map(String::as_str), Some("Custom"));
     let custom = i32::try_from(sizes.len() - 1).unwrap();
 
-    let width = the_labelled(&window, "Width", AccessibleRole::TextInput);
-    let height = the_labelled(&window, "Height", AccessibleRole::TextInput);
+    let width = the_control(&window, "Width", AccessibleRole::TextInput);
+    let height = the_control(&window, "Height", AccessibleRole::TextInput);
     width.set_accessible_value("1234");
     height.set_accessible_value("567");
     assert_eq!(state.get_size_index(), custom);
@@ -145,7 +145,7 @@ fn test_the_size_fields_pick_their_entry_and_swap() {
         sizes[index]
     );
 
-    the_labelled(&window, "Swap", AccessibleRole::Button).invoke_accessible_default_action();
+    the_control(&window, "Swap", AccessibleRole::Button).invoke_accessible_default_action();
     assert_eq!(state.get_width_text(), "1080");
     assert_eq!(state.get_height_text(), "1920");
 }
@@ -159,7 +159,7 @@ fn test_the_path_field_stays_editable_and_warns_before_replacing() {
     let (window, _sent) = export_sheet();
     let state = export_state(&window);
     let icons = |window: &MainWindow| {
-        labelled(window, "Warning")
+        labeled(window, "Warning")
             .into_iter()
             .filter(|element| element.accessible_role() == Some(AccessibleRole::Image))
             .count()
@@ -168,13 +168,13 @@ fn test_the_path_field_stays_editable_and_warns_before_replacing() {
     let existing =
         std::env::temp_dir().join(format!("sunlit-export-sheet-{}.png", std::process::id()));
     std::fs::write(&existing, b"").unwrap();
-    let field = the_labelled(&window, "Save to", AccessibleRole::TextInput);
+    let field = the_control(&window, "Save to", AccessibleRole::TextInput);
     field.set_accessible_value(existing.display().to_string());
     let notice = format!(
         "{} exists and will be replaced.",
         existing.file_name().unwrap().to_string_lossy()
     );
-    let warned = (labelled(&window, &notice).len(), icons(&window));
+    let warned = (labeled(&window, &notice).len(), icons(&window));
     std::fs::remove_file(&existing).unwrap();
     assert_eq!(warned, (1, 1), "no notice and icon for a file that exists");
     assert_eq!(state.get_format_index(), 0);
@@ -183,7 +183,7 @@ fn test_the_path_field_stays_editable_and_warns_before_replacing() {
     state.set_status_shown(true);
     state.set_status("Saving…".into());
     assert_eq!(
-        labelled(&window, &notice).len(),
+        labeled(&window, &notice).len(),
         0,
         "the notice outlasted the export's start"
     );
@@ -230,7 +230,7 @@ fn test_enter_in_a_field_exports_and_never_cancels() {
     sunlit_earth::export::textures_ready();
 
     for label in ["Width", "Height", "Save to"] {
-        let field = the_labelled(&window, label, AccessibleRole::TextInput);
+        let field = the_control(&window, label, AccessibleRole::TextInput);
         press_at(&window, point_in(&field, 0.5, 0.5));
         release_at(&window, point_in(&field, 0.5, 0.5));
 
@@ -294,7 +294,7 @@ fn test_reopening_while_an_export_stops_says_so() {
     let target =
         std::env::temp_dir().join(format!("sunlit-export-stopping-{}.png", std::process::id()));
     state.set_path(target.display().to_string().into());
-    let export = the_labelled(&window, "Export", AccessibleRole::Button);
+    let export = the_control(&window, "Export", AccessibleRole::Button);
     export.invoke_accessible_default_action();
     assert!(state.get_exporting(), "the export started");
 
@@ -314,7 +314,7 @@ fn test_reopening_while_an_export_stops_says_so() {
     choose(&window, "File", "Export Image…");
     sunlit_earth::export::textures_ready();
     assert!(!state.get_exporting());
-    the_labelled(&window, "Export", AccessibleRole::Button).invoke_accessible_default_action();
+    the_control(&window, "Export", AccessibleRole::Button).invoke_accessible_default_action();
     assert!(!state.get_exporting(), "a second export started");
     assert_eq!(state.get_status(), "The previous export is still stopping.");
 
@@ -340,13 +340,13 @@ fn test_the_sheet_closes_on_esc_and_its_buttons_but_not_the_backdrop() {
     assert_eq!(holds(&sent), [true, false]);
 
     choose(&window, "File", "Export Image…");
-    let closers = labelled(&window, "Close").len();
+    let closers = labeled(&window, "Close").len();
     assert_eq!(closers, 2, "the × button and Close");
     for index in 0..closers {
         if !window.get_export_sheet_open() {
             choose(&window, "File", "Export Image…");
         }
-        labelled(&window, "Close")[index].invoke_accessible_default_action();
+        labeled(&window, "Close")[index].invoke_accessible_default_action();
         assert!(
             !window.get_export_sheet_open(),
             "Close button {index} left it open"
@@ -525,11 +525,7 @@ fn test_a_menu_item_closes_the_sheet_first() {
 }
 
 /// The card itself, which holds every control of the sheet.
-fn the_card(window: &MainWindow) -> ElementHandle {
-    let cards: Vec<_> = ElementHandle::find_by_element_id(window, "ExportSheet::card").collect();
-    assert_eq!(cards.len(), 1, "one card");
-    cards.into_iter().next().expect("the card")
-}
+const CARD: &str = "ExportSheet::card";
 
 fn rectangle_of(element: &ElementHandle) -> (f32, f32, f32, f32) {
     let at = element.absolute_position();
@@ -545,7 +541,7 @@ fn rectangle_of(element: &ElementHandle) -> (f32, f32, f32, f32) {
 fn test_every_control_of_the_card_has_a_hover_text() {
     let (window, _sent) = export_sheet();
     sunlit_earth::export::textures_ready();
-    let card = the_card(&window);
+    let card = the_element(&window, CARD);
     let areas: Vec<_> = card
         .query_descendants()
         .match_predicate(|element| element.type_name().as_deref() == Some("WithHint"))
@@ -609,7 +605,7 @@ fn test_nothing_in_the_card_moves() {
     let state = export_state(&window);
     sunlit_earth::export::textures_ready();
     let places = |window: &MainWindow| {
-        let card = the_card(window);
+        let card = the_element(window, CARD);
         let mut found = vec![("card".to_owned(), rectangle_of(&card))];
         for element in card
             .query_descendants()
@@ -708,7 +704,7 @@ fn test_the_cards_buttons_fit_the_smallest_window() {
     window.window().request_redraw();
     i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
     for label in ["Export", "Close"] {
-        for element in labelled(&window, label)
+        for element in labeled(&window, label)
             .into_iter()
             .filter(|element| element.accessible_role() == Some(AccessibleRole::Button))
         {

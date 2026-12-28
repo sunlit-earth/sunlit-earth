@@ -1,10 +1,9 @@
 //! The pointer, the keyboard and the menus.
 
+use crate::support::find::{labeled, point_in, the_element};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
-
-use crate::support::find::{labelled, point_in, the_element};
 
 /// Press and release the left button at `position`.
 pub(crate) fn press_at(window: &MainWindow, position: slint::LogicalPosition) {
@@ -116,7 +115,7 @@ pub(crate) fn hint_over(window: &MainWindow, control: &ElementHandle) -> Element
 /// The text elements with this accessible label, which is what the menu bar
 /// the testing backend draws, as Linux does, shows its menus and items as.
 pub(crate) fn menu_texts(window: &MainWindow, label: &str) -> Vec<ElementHandle> {
-    labelled(window, label)
+    labeled(window, label)
         .into_iter()
         .filter(|element| element.accessible_role() == Some(AccessibleRole::Text))
         .collect()

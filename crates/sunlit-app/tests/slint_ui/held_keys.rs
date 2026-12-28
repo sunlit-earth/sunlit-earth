@@ -4,7 +4,7 @@ use slint::ComponentHandle;
 use sunlit_core::engine::excursion::ExcursionCommand;
 use sunlit_earth::{CameraPositionSettings, MainWindow};
 
-use crate::support::find::the_button;
+use crate::support::find::the_labeled;
 use crate::support::input::{
     HOLD_ENDING_PRESSES, click_the_globe, key_down, key_up, let_pass, tap,
 };
@@ -145,7 +145,7 @@ fn test_the_sun_fixed_switch_ends_an_orbit_ease() {
         window.get_camera_position().solar_time > 6.0,
         "the premise: the step is on its way"
     );
-    the_button(&window, "Fixed toward the Sun").invoke_accessible_default_action();
+    the_labeled(&window, "Fixed toward the Sun").invoke_accessible_default_action();
     let switched = window.get_camera_position();
     assert!(!switched.sun_fixed);
     let_pass(400);

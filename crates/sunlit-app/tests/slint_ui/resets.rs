@@ -10,7 +10,7 @@ use sunlit_earth::{
 };
 
 use crate::AA_COUNTS;
-use crate::support::find::{all_of, the_button};
+use crate::support::find::{all_of, the_element, the_labeled};
 use crate::support::panel::{
     FIXED_ROWS, Part, is_fixed, is_reset_button, move_off_its_value, panel_parts, part_of,
     resets_offered, slider_of, swatch_of,
@@ -128,10 +128,8 @@ fn test_moving_one_slider_offers_three_resets() {
     let window = create_window();
     window.set_advanced_open(true);
 
-    let rows: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "MainWindow::sun-glow-slider").collect();
-    assert_eq!(rows.len(), 1, "expected one Sun glare row");
-    move_off_its_value(&slider_of(&rows[0]));
+    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    move_off_its_value(&slider_of(&row));
 
     assert_eq!(
         resets_offered(&window),
@@ -363,7 +361,7 @@ fn test_a_group_reset_turns_its_switch_back_on() {
     );
 
     for group in ["Clouds", "Atmosphere", "Lighting"] {
-        press(&window, &the_button(&window, &format!("Reset {group}")));
+        press(&window, &the_labeled(&window, &format!("Reset {group}")));
     }
 
     assert!(window.get_clouds().enabled);
@@ -373,8 +371,7 @@ fn test_a_group_reset_turns_its_switch_back_on() {
         "MainWindow::cloud-opacity-slider",
         "MainWindow::rayleigh-intensity-slider",
     ] {
-        let found: Vec<_> = ElementHandle::find_by_element_id(&window, id).collect();
-        assert_eq!(found.len(), 1, "{id} is back with its switch");
+        the_element(&window, id);
     }
     assert_eq!(resets_offered(&window), Vec::<String>::new());
 }
@@ -394,13 +391,12 @@ fn test_date_time_offers_a_reset_while_overridden() {
         "MainWindow::custom-hour-slider",
         "MainWindow::custom-day-slider",
     ] {
-        let rows: Vec<_> = ElementHandle::find_by_element_id(&window, id).collect();
-        assert_eq!(rows.len(), 1, "expected one {id}");
-        move_off_its_value(&slider_of(&rows[0]));
+        let row = the_element(&window, id);
+        move_off_its_value(&slider_of(&row));
     }
 
     assert_eq!(resets_offered(&window), ["Reset Date / Time"]);
-    press(&window, &the_button(&window, "Reset Date / Time"));
+    press(&window, &the_labeled(&window, "Reset Date / Time"));
     assert!(!window.get_datetime().use_custom, "the time is live again");
     assert_eq!(resets_offered(&window), Vec::<String>::new());
 }
@@ -448,10 +444,9 @@ fn test_the_camera_position_offers_no_reset() {
     let window = create_window();
     window.set_advanced_open(true);
     for id in FIXED_ROWS {
-        let rows: Vec<_> = ElementHandle::find_by_element_id(&window, id).collect();
-        assert_eq!(rows.len(), 1, "expected one {id}");
-        assert!(is_fixed(&rows[0]), "{id} is recognized as fixed");
-        move_off_its_value(&slider_of(&rows[0]));
+        let row = the_element(&window, id);
+        assert!(is_fixed(&row), "{id} is recognized as fixed");
+        move_off_its_value(&slider_of(&row));
     }
 
     assert_ne!(
@@ -471,14 +466,12 @@ fn test_a_reset_pushes_the_scene() {
     let counter = Rc::clone(&pushes);
     window.on_sliders_changed(move || counter.set(counter.get() + 1));
 
-    let rows: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "MainWindow::sun-glow-slider").collect();
-    assert_eq!(rows.len(), 1, "expected one Sun glare row");
-    let slider = slider_of(&rows[0]);
+    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    let slider = slider_of(&row);
     for label in ["Reset Glare", "Reset Sun", "Reset Celestial"] {
         move_off_its_value(&slider);
         let before = pushes.get();
-        press(&window, &the_button(&window, label));
+        press(&window, &the_labeled(&window, label));
         assert_eq!(pushes.get() - before, 1, "'{label}' pushed the scene once");
     }
 }

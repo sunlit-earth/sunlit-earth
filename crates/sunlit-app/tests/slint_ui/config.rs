@@ -6,30 +6,22 @@ use std::rc::Rc;
 use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use sunlit_core::config::AppConfig;
-use sunlit_core::params::SceneParams;
 use sunlit_earth::{
     CameraPositionSettings, CloudSettings, LightingSettings, MainWindow, ui_callbacks,
 };
 
+use crate::support::find::the_button;
 use crate::support::input::let_pass;
 use crate::support::window::{
     create_window, fabricated_monitors, saved_with, scratch_user_state, set_longitude, wired_tray,
-    wired_window_and_link,
+    wired_window, wired_window_and_link,
 };
 
-/// The button exists, is unique, and invokes its callback. What the app's own
-/// callback then does is the test below this one.
+/// The button exists, is unique, and reaches the app's own callback. All that
+/// the callback does is the test below this one.
 #[test]
 fn test_load_defaults_fires_a_callback_that_can_reset_the_window() {
-    let window = create_window();
-
-    let window_weak = window.as_weak();
-    window.on_load_defaults(move || {
-        let Some(win) = window_weak.upgrade() else {
-            return;
-        };
-        ui_callbacks::apply_params_to_window(&win, &SceneParams::default());
-    });
+    let (window, _sent) = wired_window();
 
     window.set_camera_position(CameraPositionSettings {
         longitude: 123.0,
@@ -41,10 +33,7 @@ fn test_load_defaults_fires_a_callback_that_can_reset_the_window() {
         ..window.get_lighting()
     });
 
-    let buttons: Vec<_> =
-        ElementHandle::find_by_accessible_label(&window, "Load Defaults").collect();
-    assert_eq!(buttons.len(), 1);
-    buttons[0].invoke_accessible_default_action();
+    the_button(&window, "Load Defaults").invoke_accessible_default_action();
 
     let defaults = AppConfig::default();
     approx::assert_relative_eq!(window.get_camera_position().longitude, defaults.longitude);
@@ -185,8 +174,7 @@ fn window_with_auto_refresh(
     let (window, sent, link) = wired_window_and_link();
     sunlit_core::config::save_config(saved);
     ui_callbacks::apply_config_to_window(&window, saved);
-    let tray = Rc::new(wired_tray(&window));
-    ui_callbacks::register_auto_refresh_callback(&window, &link, saved, Some(Rc::clone(&tray)));
+    let tray = wired_tray(&window, &link);
     sent.try_iter().for_each(drop);
     (window, sent, tray)
 }

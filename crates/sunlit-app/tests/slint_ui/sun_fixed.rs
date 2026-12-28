@@ -1,14 +1,9 @@
 //! The Sun-fixed camera and the presets.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
-use i_slint_backend_testing::ElementHandle;
-use slint::ComponentHandle;
 use sunlit_core::params::SceneParams;
 use sunlit_earth::{CameraPositionSettings, ui_callbacks};
 
-use crate::support::find::the_button;
+use crate::support::find::{the_button, the_element, the_labeled};
 use crate::support::panel::{move_off_its_value, resets_offered, slider_of};
 use crate::support::scene::{SOLAR_TIME_ROW, east_of, last_pushed, resolved, rows_shown};
 use crate::support::window::{create_window, set_longitude, wired_window};
@@ -20,7 +15,7 @@ fn test_the_sun_fixed_check_swaps_the_rows_and_keeps_the_view() {
     let (window, sent) = wired_window();
     set_longitude(&window, 140.0);
     assert_eq!(rows_shown(&window), (1, 0));
-    let check = the_button(&window, "Fixed toward the Sun");
+    let check = the_labeled(&window, "Fixed toward the Sun");
 
     for sun_fixed in [true, false] {
         let before = resolved(&window);
@@ -150,42 +145,22 @@ fn test_the_time_of_day_offers_no_reset() {
         sun_fixed: true,
         ..window.get_camera_position()
     });
-    let rows: Vec<_> = ElementHandle::find_by_element_id(&window, SOLAR_TIME_ROW).collect();
-    assert_eq!(rows.len(), 1, "expected one {SOLAR_TIME_ROW}");
-    move_off_its_value(&slider_of(&rows[0]));
+    let row = the_element(&window, SOLAR_TIME_ROW);
+    move_off_its_value(&slider_of(&row));
     assert_eq!(resets_offered(&window), Vec::<String>::new());
 }
 
 /// The grid's order and `PRESETS`' order are deliberately different, so every
-/// cell's index is checked by hand.
+/// cell's index is checked by hand, by the place the app's own callback then
+/// takes the camera to.
 #[test]
 fn test_every_preset_button_fires_the_index_it_is_named_for() {
     use sunlit_core::scene::camera::PRESETS;
 
-    let window = create_window();
-
-    let received: Rc<RefCell<Option<i32>>> = Rc::new(RefCell::new(None));
-    let captured = Rc::clone(&received);
-    let window_weak = window.as_weak();
-    window.on_apply_preset(move |index| {
-        *captured.borrow_mut() = Some(index);
-        // The body `ui_callbacks::register_action_callbacks` installs, minus
-        // the engine push it cannot do without an `EngineLink`.
-        let Some(win) = window_weak.upgrade() else {
-            return;
-        };
-        let Some(preset) = usize::try_from(index).ok().and_then(|i| PRESETS.get(i)) else {
-            return;
-        };
-        win.set_camera_position(CameraPositionSettings {
-            longitude: preset.longitude,
-            latitude: preset.latitude,
-            zoom: preset.zoom,
-            ..win.get_camera_position()
-        });
-        let mut orientation = win.get_camera_orientation();
-        orientation.pitch = preset.pitch_deg;
-        win.set_camera_orientation(orientation);
+    let (window, _sent) = wired_window();
+    window.set_camera_position(CameraPositionSettings {
+        sun_fixed: false,
+        ..window.get_camera_position()
     });
 
     for (label, index) in [
@@ -199,23 +174,25 @@ fn test_every_preset_button_fires_the_index_it_is_named_for() {
         ("Blue Marble", 7),
         ("Earthrise", 8),
     ] {
-        let buttons: Vec<_> = ElementHandle::find_by_accessible_label(&window, label).collect();
-        assert_eq!(buttons.len(), 1, "expected exactly one '{label}' button");
-        buttons[0].invoke_accessible_default_action();
-        assert_eq!(
-            *received.borrow(),
-            Some(index),
-            "'{label}' fired the wrong preset"
-        );
+        the_button(&window, label).invoke_accessible_default_action();
 
-        // And the index reached that entry of PRESETS rather than some other
-        // one: a button wired to the wrong index, or a handler that ignored the
-        // index, would leave the window on a different continent.
         let expected = &PRESETS[usize::try_from(index).expect("a preset index")];
         let position = window.get_camera_position();
-        approx::assert_relative_eq!(position.longitude, expected.longitude);
-        approx::assert_relative_eq!(position.latitude, expected.latitude);
-        approx::assert_relative_eq!(position.zoom, expected.zoom);
-        approx::assert_relative_eq!(window.get_camera_orientation().pitch, expected.pitch_deg);
+        let reached = [
+            position.longitude,
+            position.latitude,
+            position.zoom,
+            window.get_camera_orientation().pitch,
+        ];
+        let wanted = [
+            expected.longitude,
+            expected.latitude,
+            expected.zoom,
+            expected.pitch_deg,
+        ];
+        assert!(
+            approx::relative_eq!(reached[..], wanted[..]),
+            "'{label}' went to {reached:?} rather than {wanted:?}"
+        );
     }
 }

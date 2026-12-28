@@ -6,7 +6,7 @@ use sunlit_core::engine::excursion::{ExcursionCommand, ExcursionKind, ExcursionS
 use sunlit_earth::MainWindow;
 
 use crate::support::find::{
-    all_of, edges, point_in, ruler_dot, ruler_dot_elements, the_element, the_labeled,
+    all_of, edges, point_in, ruler_dot, ruler_dot_elements, the_button, the_element,
 };
 use crate::support::input::{let_pass, press_at};
 use crate::support::scene::{excursion_commands, open_the_bar};
@@ -50,7 +50,7 @@ fn test_play_stands_centered_over_the_tracks() {
             .window()
             .set_size(slint::PhysicalSize::new(width, 5000));
         open_the_bar(&window);
-        let [play_left, _, play_right, _] = edges(&the_labeled(&window, "Play"));
+        let [play_left, _, play_right, _] = edges(&the_button(&window, "Play"));
         approx::assert_abs_diff_eq!(
             f32::midpoint(play_left, play_right),
             play_middle(&window),
@@ -66,7 +66,7 @@ fn play_middle(window: &MainWindow) -> f32 {
     let [track_left, _, track_right, _] = edges(&the_element(window, "TimeBar::day-track"));
     let row = edges(&the_element(window, "TimeBar::skip-forward"))[2]
         - edges(&the_element(window, "TimeBar::skip-back"))[0];
-    let room_right = edges(&the_labeled(window, "Eclipse mode"))[0] - 6.0;
+    let room_right = edges(&the_button(window, "Eclipse mode"))[0] - 6.0;
     let centered = f32::midpoint(track_left, track_right);
     if centered + row / 2.0 <= room_right + 0.5 {
         centered
@@ -98,12 +98,12 @@ fn test_the_transport_stays_over_the_tracks_and_clear_of_the_readout() {
                 .set_size(slint::PhysicalSize::new(width, 5000));
             open_the_bar(&window);
             if date {
-                press_at(&window, point_in(&the_labeled(&window, "DATE"), 0.5, 0.5));
+                press_at(&window, point_in(&the_button(&window, "DATE"), 0.5, 0.5));
             }
             let what = format!("{width} px window, date: {date}");
             let [track_left, _, track_right, _] =
                 edges(&the_element(&window, "TimeBar::day-track"));
-            let play = the_labeled(&window, "Play");
+            let play = the_button(&window, "Play");
             let mut transport: Vec<ElementHandle> = [
                 "TimeBar::skip-back",
                 "TimeBar::backward",
@@ -116,10 +116,10 @@ fn test_the_transport_stays_over_the_tracks_and_clear_of_the_readout() {
             transport.push(play.clone());
             let others = [
                 the_element(&window, "TimeBar::speed-readout"),
-                the_labeled(&window, "TIME"),
-                the_labeled(&window, "DATE"),
+                the_button(&window, "TIME"),
+                the_button(&window, "DATE"),
             ];
-            let mode = edges(&the_labeled(&window, "Eclipse mode"));
+            let mode = edges(&the_button(&window, "Eclipse mode"));
             approx::assert_abs_diff_eq!(mode[2], track_right, epsilon = 0.5);
             for part in &transport {
                 let part = edges(part);
@@ -349,7 +349,7 @@ fn picker_edges(window: &MainWindow, label: &str) -> Option<[f32; 4]> {
         x.clamp(0.0, room.width - size.width),
         y.clamp(0.0, room.height - size.height),
     );
-    let cancel = point_in(&the_labeled(window, "Cancel"), 0.5, 0.5);
+    let cancel = point_in(&the_button(window, "Cancel"), 0.5, 0.5);
     press_at(
         window,
         slint::LogicalPosition::new(x + cancel.x, y + cancel.y),
@@ -574,7 +574,7 @@ fn pick_another(window: &MainWindow, label: &str) {
     if label == "Date" {
         let day = ["15", "16"]
             .into_iter()
-            .map(|day| the_labeled(window, day))
+            .map(|day| the_button(window, day))
             .find(|day| day.accessible_checked() != Some(true))
             .expect("a day not picked");
         day.invoke_accessible_default_action();
@@ -590,7 +590,7 @@ fn pick_another(window: &MainWindow, label: &str) {
     };
     let hour = field();
     let other = (hour.parse::<u32>().expect("a number") + 5) % 24;
-    the_labeled(window, &format!("{other} Hours or minutes of 24"))
+    the_button(window, &format!("{other} Hours or minutes of 24"))
         .invoke_accessible_default_action();
     assert_eq!(field(), other.to_string(), "the hour is picked");
 }
@@ -613,7 +613,7 @@ fn test_a_click_outside_a_picker_closes_it_as_cancel_does() {
         let setting = window.get_datetime();
         let _ = excursion_commands(&sent);
         open_the_bar(&window);
-        press_at(&window, point_in(&the_labeled(&window, label), 0.5, 0.5));
+        press_at(&window, point_in(&the_button(&window, label), 0.5, 0.5));
         assert_eq!(
             all_of(&window, "Dialog").len(),
             1,
@@ -621,7 +621,7 @@ fn test_a_click_outside_a_picker_closes_it_as_cancel_does() {
         );
         pick_another(&window, label);
         if ok {
-            the_labeled(&window, "OK").invoke_accessible_default_action();
+            the_button(&window, "OK").invoke_accessible_default_action();
             assert_ne!(
                 window.get_datetime(),
                 setting,

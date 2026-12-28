@@ -4,16 +4,18 @@ use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use sunlit_core::engine::excursion::{ExcursionKind, ExcursionState};
 
-use crate::support::find::{edges, point_in, the_element, the_labeled};
+use crate::support::find::{edges, only, point_in, the_button, the_element};
 use crate::support::input::{hint_over, let_pass, press_at};
 use crate::support::scene::open_the_bar;
 use crate::support::window::{create_window, init, set_content_size, wired_window};
 
 /// The one element `id` under `parent`.
+#[track_caller]
 fn the_descendant(parent: &ElementHandle, id: &str) -> ElementHandle {
-    let found = parent.query_descendants().match_id(id).find_all();
-    assert_eq!(found.len(), 1, "expected exactly one '{id}'");
-    found.into_iter().next().expect("one element")
+    only(
+        parent.query_descendants().match_id(id).find_all(),
+        &format!("'{id}'"),
+    )
 }
 
 /// Every key cap under `parent`, row by row and left to right, each wide
@@ -532,8 +534,8 @@ fn test_the_speed_hint_names_the_speed() {
             .set_size(slint::PhysicalSize::new(width, 5000));
         sunlit_earth::time_bar::refresh(&window);
         open_the_bar(&window);
-        let rest = point_in(&the_labeled(&window, "Speed"), 0.5, 0.5);
-        hint_over(&window, &the_labeled(&window, "Speed"));
+        let rest = point_in(&the_button(&window, "Speed"), 0.5, 0.5);
+        hint_over(&window, &the_button(&window, "Speed"));
         let names_the_speed = |what: &str| {
             let hints: Vec<_> =
                 ElementHandle::find_by_element_id(&window, "MainWindow::hint").collect();

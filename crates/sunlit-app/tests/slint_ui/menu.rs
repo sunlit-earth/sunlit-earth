@@ -3,11 +3,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
 
-use crate::support::find::{labelled, point_in, texts_on_screen};
+use crate::support::find::{labeled, point_in, texts_on_screen, the_button, the_labeled};
 use crate::support::input::{
     choose, click_the_globe, key_down, key_up, let_pass, menu_texts, tap, view_toggles,
 };
@@ -39,7 +39,7 @@ fn test_the_version_notice_is_for_another_version_and_close_dismisses_it() {
     );
     assert!(window.window().is_visible());
     assert!(!window.get_version_notice_open());
-    assert!(labelled(&window, "Quit Sunlit Earth").is_empty());
+    assert!(labeled(&window, "Quit Sunlit Earth").is_empty());
 
     let launched = "999.0.0-test";
     activate(
@@ -52,7 +52,7 @@ fn test_the_version_notice_is_for_another_version_and_close_dismisses_it() {
         },
     );
     assert!(window.get_version_notice_open());
-    assert_eq!(labelled(&window, "Quit Sunlit Earth").len(), 1);
+    assert_eq!(labeled(&window, "Quit Sunlit Earth").len(), 1);
     let message: Vec<String> = ElementQuery::from_root(&window)
         .find_all()
         .into_iter()
@@ -69,11 +69,9 @@ fn test_the_version_notice_is_for_another_version_and_close_dismisses_it() {
         "the launched path belongs in the log, not the notice: {message:?}"
     );
 
-    let close = labelled(&window, "Close");
-    assert_eq!(close.len(), 1);
-    close[0].invoke_accessible_default_action();
+    the_labeled(&window, "Close").invoke_accessible_default_action();
     assert!(!window.get_version_notice_open());
-    assert!(labelled(&window, "Quit Sunlit Earth").is_empty());
+    assert!(labeled(&window, "Quit Sunlit Earth").is_empty());
 }
 
 /// A launch beside an older version says so in a window of its own, which
@@ -86,7 +84,7 @@ fn test_the_older_version_window_names_this_version_and_close_hides_it() {
     window.show().unwrap();
     assert!(window.window().is_visible());
 
-    let labelled_as = |prefix: &str| {
+    let labeled_as = |prefix: &str| {
         ElementQuery::from_root(&window)
             .find_all()
             .into_iter()
@@ -95,16 +93,16 @@ fn test_the_older_version_window_names_this_version_and_close_hides_it() {
                     .accessible_label()
                     .is_some_and(|label| label.starts_with(prefix))
             })
-            .unwrap_or_else(|| panic!("an element labelled {prefix:?}"))
+            .unwrap_or_else(|| panic!("an element labeled {prefix:?}"))
     };
-    let heading = labelled_as("An older version is already running");
-    let body = labelled_as("An older version of Sunlit Earth");
+    let heading = labeled_as("An older version is already running");
+    let body = labeled_as("An older version of Sunlit Earth");
     assert!(
         body.size().height > heading.size().height,
         "the body wraps onto more than one line: {:?}",
         body.size()
     );
-    let button = labelled_as("Close");
+    let button = labeled_as("Close");
     #[expect(clippy::cast_precision_loss, reason = "a window height")]
     let window_height = window.window().size().height as f32 / window.window().scale_factor();
     assert!(
@@ -125,10 +123,7 @@ fn test_the_older_version_window_names_this_version_and_close_hides_it() {
         "the window says an older version runs and names this one: {labels:?}"
     );
 
-    let close: Vec<ElementHandle> =
-        ElementHandle::find_by_accessible_label(&window, "Close").collect();
-    assert_eq!(close.len(), 1);
-    close[0].invoke_accessible_default_action();
+    the_labeled(&window, "Close").invoke_accessible_default_action();
     assert!(!window.window().is_visible());
 }
 
@@ -156,7 +151,7 @@ fn test_the_older_version_window_keeps_its_layout_when_made_taller() {
                         .accessible_label()
                         .is_some_and(|label| label.starts_with(prefix))
                 })
-                .unwrap_or_else(|| panic!("an element labelled {prefix:?}"))
+                .unwrap_or_else(|| panic!("an element labeled {prefix:?}"))
         };
         let heading = element("An older version is already running");
         let body = element("An older version of Sunlit Earth");
@@ -196,7 +191,7 @@ fn test_the_older_version_window_keeps_its_layout_when_made_taller() {
 
 /// The "Start on login" check box, found by its label.
 fn start_on_login(window: &MainWindow) -> ElementHandle {
-    labelled(window, "Start on login")
+    labeled(window, "Start on login")
         .into_iter()
         .find(|element| element.accessible_checkable() == Some(true))
         .expect("the Start on login switch")
@@ -271,10 +266,10 @@ fn test_the_start_on_login_switch_shows_the_entry_it_is_given() {
 fn test_the_tray_auto_refresh_check_follows_the_window() {
     let window = create_window();
     window.set_auto_refresh_enabled(false);
-    let tray = wired_tray(&window);
+    let tray = wired_tray(&window, &idle_link());
     assert!(!tray.get_auto_refresh_enabled());
 
-    let checkbox = labelled(&window, "Auto-refresh wallpaper")
+    let checkbox = labeled(&window, "Auto-refresh wallpaper")
         .into_iter()
         .find(|element| element.accessible_checkable() == Some(true))
         .expect("the auto-refresh check box");
@@ -300,13 +295,13 @@ fn test_a_paused_auto_refresh_shows_a_badge_and_says_why() {
     use i_slint_backend_testing::ElementRoot as _;
 
     let window = create_window();
-    let badges = |window: &MainWindow| labelled(window, "Paused").len();
+    let badges = |window: &MainWindow| labeled(window, "Paused").len();
     window.set_auto_refresh_enabled(true);
     assert_eq!(badges(&window), 0, "nothing holds the refresh");
 
     window.set_auto_refresh_pause_reason("player is in full screen".into());
     assert!(badges(&window) > 0, "a held refresh shows the badge");
-    let checkbox = labelled(&window, "Auto-refresh wallpaper")
+    let checkbox = labeled(&window, "Auto-refresh wallpaper")
         .into_iter()
         .find(|element| element.accessible_checkable() == Some(true))
         .expect("the auto-refresh check box");
@@ -343,7 +338,7 @@ fn test_the_tray_start_on_login_item_follows_the_entry() {
     use sunlit_earth::autostart::{self, Autostart};
 
     let window = create_window();
-    let tray = wired_tray(&window);
+    let tray = wired_tray(&window, &idle_link());
 
     autostart::ui::show(
         &window,
@@ -580,12 +575,7 @@ fn test_revert_to_saved_is_the_panels_reset() {
     let window = create_window();
     let (count, call) = counter();
     window.on_reset(call);
-    let buttons: Vec<_> = labelled(&window, "Revert to Saved")
-        .into_iter()
-        .filter(|element| element.accessible_role() == Some(AccessibleRole::Button))
-        .collect();
-    assert_eq!(buttons.len(), 1);
-    buttons[0].invoke_accessible_default_action();
+    the_button(&window, "Revert to Saved").invoke_accessible_default_action();
     assert_eq!(*count.borrow(), 1);
 }
 
@@ -602,7 +592,7 @@ fn test_the_tray_show_hide_title_follows_the_window() {
     }
     let window = create_window();
     let link = idle_link();
-    let tray = wired_tray(&window);
+    let tray = wired_tray(&window, &link);
     assert_eq!(
         tray.get_window_title(),
         "Show",
@@ -636,7 +626,7 @@ fn test_close_window_hides_to_the_tray() {
     }
     let window = create_window();
     let link = idle_link();
-    let tray = wired_tray(&window);
+    let tray = wired_tray(&window, &link);
     sunlit_earth::menu::wire(&window);
     let handler_link = link.clone();
     window.window().on_close_requested(move || {

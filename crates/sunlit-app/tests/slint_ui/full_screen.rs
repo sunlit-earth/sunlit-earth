@@ -7,7 +7,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
 
-use crate::support::find::{all_of, edges, point_in, the_element, the_labeled};
+use crate::support::find::{all_of, edges, point_in, the_button, the_element};
 use crate::support::input::{hold_at, key_down, key_up, let_pass, press_at, release_at, tap};
 use crate::support::scene::open_the_bar;
 use crate::support::window::{
@@ -276,7 +276,7 @@ fn test_what_is_in_use_keeps_the_controls_up() {
         "Esc on the speeds under the pointer leaves nothing in use"
     );
 
-    press_at(&window, point_in(&the_labeled(&window, "Date"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "Date"), 0.5, 0.5));
     assert_eq!(all_of(&window, "Dialog").len(), 1, "the date picker opens");
     move_to(&window, globe);
     still_up(&window, "a picker open");
@@ -575,7 +575,7 @@ fn test_escape_closes_a_picker_before_it_leaves_full_screen() {
     let (window, _sent, _poll) = full_screen_window();
     window.set_time_bar_pinned(true);
     enter_full_screen(&window);
-    press_at(&window, point_in(&the_labeled(&window, "Date"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "Date"), 0.5, 0.5));
     assert_eq!(all_of(&window, "Dialog").len(), 1, "the date picker opens");
     tap(&window, slint::platform::Key::Escape);
     let_pass(16);

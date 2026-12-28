@@ -6,6 +6,7 @@ use std::rc::Rc;
 use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 
+use crate::support::find::{elements, the_element};
 use crate::support::window::init;
 
 /// The header is outside the tab area, so scrolling a tab cannot take the
@@ -129,10 +130,10 @@ fn test_the_attributions_tab_lays_its_blocks_out_as_a_document() {
     ));
     materialize_about(&window);
 
-    let heading = one_element(&window, "AboutWindow::attributions-heading");
-    let paragraph = one_element(&window, "AboutWindow::attributions-paragraph");
-    let bullets = all_elements(&window, "AboutWindow::attributions-bullet");
-    let items = all_elements(&window, "AboutWindow::attributions-item");
+    let heading = the_element(&window, "AboutWindow::attributions-heading");
+    let paragraph = the_element(&window, "AboutWindow::attributions-paragraph");
+    let bullets = elements(&window, "AboutWindow::attributions-bullet");
+    let items = elements(&window, "AboutWindow::attributions-item");
     assert_eq!(
         (bullets.len(), items.len()),
         (2, 2),
@@ -200,7 +201,7 @@ fn test_a_wrapped_list_item_does_not_spill_over_the_block_below() {
     ));
     materialize_about(&window);
 
-    let items = all_elements(&window, "AboutWindow::attributions-item");
+    let items = elements(&window, "AboutWindow::attributions-item");
     assert_eq!(items.len(), 3, "three list items");
     let (short, wrapped, below) = (&items[0], &items[1], &items[2]);
 
@@ -261,7 +262,7 @@ fn assert_the_last_block_is_reachable(window: &sunlit_earth::AboutWindow, headin
         i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(50));
     }
 
-    let Some(heading) = all_elements(window, heading_id).pop() else {
+    let Some(heading) = elements(window, heading_id).pop() else {
         panic!("scrolled to the end, the last block is still out of reach");
     };
     let bottom = heading.absolute_position().y + heading.size().height;
@@ -294,7 +295,7 @@ fn attributions_bodies(window: &sunlit_earth::AboutWindow) -> Vec<ElementHandle>
         "AboutWindow::attributions-item",
     ]
     .into_iter()
-    .flat_map(|id| ElementHandle::find_by_element_id(window, id))
+    .flat_map(|id| elements(window, id))
     .collect()
 }
 
@@ -306,18 +307,8 @@ fn third_party_bodies(window: &sunlit_earth::AboutWindow) -> Vec<ElementHandle> 
         "AboutWindow::third-party-body",
     ]
     .into_iter()
-    .flat_map(|id| ElementHandle::find_by_element_id(window, id))
+    .flat_map(|id| elements(window, id))
     .collect()
-}
-
-fn one_element(window: &sunlit_earth::AboutWindow, id: &str) -> ElementHandle {
-    let found = all_elements(window, id);
-    assert_eq!(found.len(), 1, "expected exactly one {id}");
-    found.into_iter().next().expect("one element")
-}
-
-fn all_elements(window: &sunlit_earth::AboutWindow, id: &str) -> Vec<ElementHandle> {
-    ElementHandle::find_by_element_id(window, id).collect()
 }
 
 fn capture_open_url(window: &sunlit_earth::AboutWindow) -> Rc<RefCell<Vec<String>>> {
@@ -344,9 +335,7 @@ fn test_the_header_links_reach_open_url() {
         ("AboutWindow::website-link", "https://sunlit.earth"),
         ("AboutWindow::repository-link", "https://github.com/"),
     ] {
-        let link = all_elements(&window, id);
-        assert_eq!(link.len(), 1, "expected one {id}");
-        link[0].mock_single_click(slint::platform::PointerEventButton::Left);
+        the_element(&window, id).mock_single_click(slint::platform::PointerEventButton::Left);
 
         let last = opened.borrow().last().cloned();
         assert!(

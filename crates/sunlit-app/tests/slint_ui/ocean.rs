@@ -9,6 +9,7 @@ use sunlit_core::params::SceneParams;
 use sunlit_earth::{MainWindow, ui_callbacks};
 
 use crate::AA_COUNTS;
+use crate::support::find::the_element;
 use crate::support::input::press_at;
 use crate::support::panel::{Part, accessible_number, panel_parts, swatch_of};
 use crate::support::window::create_window;
@@ -19,11 +20,7 @@ fn ocean_rows(window: &MainWindow) -> [ElementHandle; 2] {
         "MainWindow::day-ocean-color",
         "MainWindow::night-ocean-color",
     ]
-    .map(|id| {
-        let found: Vec<_> = ElementHandle::find_by_element_id(window, id).collect();
-        assert_eq!(found.len(), 1, "expected one {id}");
-        found.into_iter().next().expect("one row")
-    })
+    .map(|id| the_element(window, id))
 }
 
 /// The window's two ocean colors, as the scene reads them.
@@ -216,11 +213,9 @@ fn test_the_hue_strip_and_a_press_in_the_square_set_that_color() {
     hue.set_accessible_value("120");
     approx::assert_relative_eq!(accessible_number(&hue), 120.0);
 
-    let squares: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "ColorPicker::square").collect();
-    assert_eq!(squares.len(), 1, "one open picker, one square");
-    let at = squares[0].absolute_position();
-    let size = squares[0].size();
+    let square = the_element(&window, "ColorPicker::square");
+    let at = square.absolute_position();
+    let size = square.size();
     for (across, down) in [(0.25_f32, 0.25_f32), (0.75, 0.5), (0.5, 0.875)] {
         let position = picker_in_window(
             &night,

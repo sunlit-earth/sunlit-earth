@@ -7,7 +7,7 @@ use sunlit_core::engine::excursion::{ExcursionCommand, ExcursionKind, ExcursionS
 use sunlit_earth::{MainWindow, ui_callbacks};
 
 use crate::AA_COUNTS;
-use crate::support::find::{point_in, ruler_dot, ruler_dot_elements, the_element, the_labeled};
+use crate::support::find::{point_in, ruler_dot, ruler_dot_elements, the_button, the_element};
 use crate::support::input::{
     click_the_globe, hold_at, key_down, key_up, let_pass, press_at, release_at, tap,
 };
@@ -126,7 +126,7 @@ fn test_the_radio_labels_switch_the_rulers_ladder() {
     );
 
     let _ = excursion_commands(&sent);
-    press_at(&window, point_in(&the_labeled(&window, "DATE"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "DATE"), 0.5, 0.5));
     assert_eq!(
         ruler_dots(&forward(&window)),
         ExcursionKind::Date.ladder().len()
@@ -134,7 +134,7 @@ fn test_the_radio_labels_switch_the_rulers_ladder() {
     assert!(window.get_time_bar().date_kind);
     assert_eq!(excursion_commands(&sent).0, []);
 
-    press_at(&window, point_in(&the_labeled(&window, "Play"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "Play"), 0.5, 0.5));
     let rate = i32::try_from(ExcursionKind::Date.default_rate()).expect("a rate");
     assert_eq!(
         excursion_commands(&sent).0,
@@ -190,7 +190,7 @@ fn test_now_sends_live_and_end() {
     let (window, sent) = wired_window();
     open_the_bar(&window);
     let _ = excursion_commands(&sent);
-    press_at(&window, point_in(&the_labeled(&window, "Now"), 0.5, 0.5));
+    press_at(&window, point_in(&the_button(&window, "Now"), 0.5, 0.5));
     let (commands, pushed) = excursion_commands(&sent);
     assert_eq!(pushed.expect("Now pushed the scene").time, SceneTime::Live);
     assert_eq!(commands, [ExcursionCommand::End]);
@@ -214,10 +214,7 @@ fn test_the_preview_pill_ends_the_excursion() {
     assert_eq!(window.get_time_bar().state_text.as_str(), "Preview");
     open_the_bar(&window);
     let _ = excursion_commands(&sent);
-    press_at(
-        &window,
-        point_in(&the_labeled(&window, "Preview"), 0.5, 0.5),
-    );
+    press_at(&window, point_in(&the_button(&window, "Preview"), 0.5, 0.5));
     let (commands, pushed) = excursion_commands(&sent);
     assert_eq!(commands, [ExcursionCommand::End]);
     assert!(pushed.is_none());
@@ -243,7 +240,7 @@ fn test_the_pin_keeps_the_bar_open_with_the_pointer_outside() {
     open_the_bar(&window);
     press_at(
         &window,
-        point_in(&the_labeled(&window, "Keep open"), 0.5, 0.5),
+        point_in(&the_button(&window, "Keep open"), 0.5, 0.5),
     );
     assert!(window.get_time_bar_pinned());
     window.window().dispatch_event(away());

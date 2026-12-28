@@ -7,6 +7,7 @@ use i_slint_backend_testing::ElementHandle;
 use slint::ComponentHandle;
 use sunlit_earth::{AtmosphereSettings, CameraPositionSettings, CloudSettings, MainWindow};
 
+use crate::support::find::the_element;
 use crate::support::scene::rows_shown;
 use crate::support::window::{create_window, fabricated_monitors, materialize};
 
@@ -179,10 +180,7 @@ fn test_about_is_reachable_without_opening_advanced() {
     let captured = Rc::clone(&asked);
     window.on_show_about(move || *captured.borrow_mut() = true);
 
-    let buttons: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "MainWindow::about-button").collect();
-    assert_eq!(buttons.len(), 1, "expected one About button");
-    buttons[0].invoke_accessible_default_action();
+    the_element(&window, "MainWindow::about-button").invoke_accessible_default_action();
 
     assert!(
         *asked.borrow(),
@@ -211,10 +209,9 @@ fn test_the_adapter_line_never_wraps() {
 fn adapter_line_height(window: &MainWindow, renderer_info: &str) -> f32 {
     window.set_renderer_info(renderer_info.into());
     materialize(window);
-    let found: Vec<_> =
-        ElementHandle::find_by_element_id(window, "MainWindow::adapter-line").collect();
-    assert_eq!(found.len(), 1, "expected exactly one adapter line");
-    found[0].size().height
+    the_element(window, "MainWindow::adapter-line")
+        .size()
+        .height
 }
 
 /// The line over the preview shows what the engine last said is loading, and

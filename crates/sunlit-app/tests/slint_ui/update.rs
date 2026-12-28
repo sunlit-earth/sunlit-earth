@@ -3,11 +3,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use i_slint_backend_testing::{AccessibleRole, ElementQuery};
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
 
-use crate::support::find::{texts_on_screen, the_labelled};
+use crate::support::find::{texts_on_screen, the_button, the_control, the_element};
 use crate::support::update::{archive_install, fixture_offer, materialize_update, update_window};
 use crate::support::window::{create_window, init, the_tray_cannot_follow_a_shown_window};
 
@@ -62,14 +62,6 @@ fn update_texts(window: &sunlit_earth::UpdateWindow) -> Vec<String> {
     update_labels(window, AccessibleRole::Text)
 }
 
-fn update_button(window: &sunlit_earth::UpdateWindow, label: &str) -> ElementHandle {
-    let found: Vec<_> = ElementHandle::find_by_accessible_label(window, label)
-        .filter(|element| element.accessible_role() == Some(AccessibleRole::Button))
-        .collect();
-    assert_eq!(found.len(), 1, "expected one button labelled {label}");
-    found.into_iter().next().expect("one button")
-}
-
 fn capture_update_url(window: &sunlit_earth::UpdateWindow) -> Rc<RefCell<Vec<String>>> {
     let opened: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let captured = Rc::clone(&opened);
@@ -121,7 +113,7 @@ fn test_the_banner_closes_for_the_version_it_named() {
         "the banner is on screen"
     );
 
-    the_labelled(&window, "Dismiss", AccessibleRole::Button).invoke_accessible_default_action();
+    the_control(&window, "Dismiss", AccessibleRole::Button).invoke_accessible_default_action();
     assert_eq!(window.get_update_banner_version(), "");
     assert_eq!(*sent.borrow(), [Request::Dismiss("0.7.0".to_owned())]);
     controller.apply(update_event(fixture_offer(), false));
@@ -145,7 +137,7 @@ fn test_details_opens_the_window_and_hides_the_banner() {
     let window = create_window();
     let (controller, sent) = recorded_controller(&window);
     controller.apply(update_event(fixture_offer(), false));
-    the_labelled(&window, "Details", AccessibleRole::Button).invoke_accessible_default_action();
+    the_control(&window, "Details", AccessibleRole::Button).invoke_accessible_default_action();
 
     let shown = controller.window().expect("Details made the update window");
     assert!(shown.window().is_visible());
@@ -195,7 +187,7 @@ fn test_a_closed_offer_stays_in_the_tray_and_is_offered_when_asked() {
     assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
 
     materialize_update(&shown);
-    update_button(&shown, "Close").invoke_accessible_default_action();
+    the_button(&shown, "Close").invoke_accessible_default_action();
     assert!(!shown.window().is_visible(), "Close hides the window");
     assert_eq!(tray.get_update_title(), "Update Available: 0.7.0…");
     assert_eq!(window.get_update_banner_version(), "");
@@ -275,7 +267,7 @@ fn test_a_check_without_the_update_thread_fails_in_the_window() {
     assert_eq!(shown.get_failure(), ThreadEnded.to_string());
 
     materialize_update(&shown);
-    update_button(&shown, "Try Again").invoke_accessible_default_action();
+    the_button(&shown, "Try Again").invoke_accessible_default_action();
     assert_eq!(shown.get_phase(), sunlit_earth::UpdatePhase::Failed);
     assert_eq!(*asked.borrow(), [Request::CheckNow, Request::CheckNow]);
 }
@@ -398,10 +390,8 @@ fn test_a_version_opens_its_release_page() {
         &archive_install("windows", "x86_64"),
     );
     let opened = capture_update_url(&window);
-    let links: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "UpdateWindow::release-link").collect();
-    assert_eq!(links.len(), 1, "only the release with a usable page links");
-    links[0].mock_single_click(slint::platform::PointerEventButton::Left);
+    the_element(&window, "UpdateWindow::release-link")
+        .mock_single_click(slint::platform::PointerEventButton::Left);
     assert_eq!(*opened.borrow(), [page]);
 }
 
@@ -416,7 +406,7 @@ fn test_download_reaches_open_url_with_the_archive_or_the_page() {
         &archive_install("windows", "x86_64"),
     );
     let opened = capture_update_url(&window);
-    update_button(&window, "Download 0.7.0 (35.8 MB)").invoke_accessible_default_action();
+    the_button(&window, "Download 0.7.0 (35.8 MB)").invoke_accessible_default_action();
     assert_eq!(
         *opened.borrow(),
         [
@@ -429,7 +419,7 @@ fn test_download_reaches_open_url_with_the_archive_or_the_page() {
         &archive_install("linux", "riscv64"),
     );
     let opened = capture_update_url(&window);
-    update_button(&window, "Open Download Page").invoke_accessible_default_action();
+    the_button(&window, "Open Download Page").invoke_accessible_default_action();
     let page = window
         .global::<sunlit_earth::Links>()
         .get_download()
@@ -448,10 +438,8 @@ fn test_release_notes_opens_the_changelog() {
         &archive_install("windows", "x86_64"),
     );
     let opened = capture_update_url(&window);
-    let link: Vec<_> =
-        ElementHandle::find_by_element_id(&window, "UpdateWindow::notes-link").collect();
-    assert_eq!(link.len(), 1, "one Release Notes link");
-    link[0].mock_single_click(slint::platform::PointerEventButton::Left);
+    the_element(&window, "UpdateWindow::notes-link")
+        .mock_single_click(slint::platform::PointerEventButton::Left);
     let changelog = window
         .global::<sunlit_earth::Links>()
         .get_changelog()
@@ -499,7 +487,7 @@ fn test_copy_puts_the_package_managers_command_on_the_clipboard() {
     );
     assert_eq!(update_buttons(&window), ["Copy", "Close"]);
 
-    update_button(&window, "Copy").invoke_accessible_default_action();
+    the_button(&window, "Copy").invoke_accessible_default_action();
     let probe = ClipboardProbe::new().unwrap();
     probe.invoke_paste();
     assert_eq!(probe.get_text(), "scoop update sunlit-earth");

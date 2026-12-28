@@ -218,7 +218,10 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 3. **`macos-build.yml` runs `cargo unit --locked` in its unit test step** (B), so that it covers the `logic` targets.
 4. **The auto-refresh callbacks moved to `ui_callbacks.rs`** (A1). `app` is private, so a test could not reach them, and `apply_whole_config` needs the same state. `tray::follow_auto_refresh`, a setter with one caller left, is folded into `tray::wire`.
 5. **Load Defaults and Revert to Saved do not refresh the wallpaper at once when they turn the auto-refresh on** (A1). The plan left this open. They put settings back, and the schedule counts one interval from there. They also drop an interval change whose delayed save is pending, which would otherwise have written the defaults to disk.
-6. **A2 starts before the rest of wave 1 is merged.** It depends on A1 alone and shares no file with C1 or X1. At most three implementers still run at a time.
+6. **A2 starts before the rest of wave 1 is merged.** It depends on A1 alone and shares no file with C1 or X1. At most three implementers still run at a time. X2 starts early in the same way, after X1.
+7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
+8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
+9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
 
 ## Validation record
 
@@ -226,6 +229,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 |---|---|---|---|---|
 | B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
 | A1 | 1 | 0 | 2 | A stale comment and an import order, fixed at the merge. All five mutations of the fix are caught by the new cases |
+| X1 | 1 | 0 | 2 | A comment naming a flag that does not exist, and `dist` timings taken with the cache; both fixed after the merge. The generated job scripts are byte-identical to the former `--no-cache` ones |
 
 ## Open items
 

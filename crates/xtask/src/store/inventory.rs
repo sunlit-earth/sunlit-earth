@@ -109,7 +109,7 @@ impl ImageInventory {
         self.run_files.iter().map(|f| f.bytes).sum()
     }
 
-    /// Bytes in that leftover cache, which `--purge` reclaims.
+    /// Bytes in that leftover cache, which `vm purge <image>` reclaims.
     pub fn cache_bytes(&self) -> u64 {
         self.cache_files.iter().map(|f| f.bytes).sum()
     }

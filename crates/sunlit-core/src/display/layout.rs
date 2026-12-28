@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Monitor;
 use crate::params::{OutputParams, SceneParams};
+use crate::scene::sky_lens::{SKY_FOV_MAX, SKY_FOV_MIN};
 
 /// How the monitors of one session relate to each other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -311,25 +312,6 @@ impl OutputFraming {
         self.camera_clamped || self.sky_clamped
     }
 }
-
-/// The widest sky the shader will accept, and the narrowest.
-///
-/// `sphere.wgsl` clamps `sky_fov` to this range before taking the lens radius,
-/// so a derived value outside it is a value the shader silently will not honor
-/// and the derivation has to say so instead.
-///
-/// Neither end is the slider's. The slider means the short edge; this bounds
-/// the horizontal value an output derives from it. A wide output or a span
-/// derives a wider one, and what bounds that is the stereographic lens going
-/// singular at 360 rather than anything happening at 180. What is linear in
-/// output pixels is `tan(sky_fov / 4)`, so the derived angle self-limits as
-/// the output widens, and 330 clears a seven-wide span at the widest slider
-/// position. A narrow output derives a narrower one, down to 7.5 degrees for
-/// the narrowest slider position on a 1:4 preview, so the lower end's only job
-/// is keeping the tangent off zero. `docs/rendering.md` carries the measured
-/// widths.
-pub(crate) const SKY_FOV_MIN: f32 = 1.0;
-pub(crate) const SKY_FOV_MAX: f32 = 330.0;
 
 /// The widest Earth lens an output derives, in degrees.
 ///

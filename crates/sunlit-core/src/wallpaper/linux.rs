@@ -13,7 +13,7 @@ mod swaybg;
 #[cfg(target_os = "linux")]
 use crate::display::layout::DisplayMode;
 #[cfg(target_os = "linux")]
-use crate::engine::wallpaper_sink::WallpaperJob;
+use crate::wallpaper::sink::WallpaperJob;
 
 /// The images of one publish in the order a person sees the screens, left to
 /// right and then top to bottom.
@@ -272,7 +272,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "linux")]
-    use crate::engine::wallpaper_sink::{SystemWallpaper, WallpaperSink};
+    use crate::wallpaper::sink::{SystemWallpaper, WallpaperSink};
 
     use super::*;
 

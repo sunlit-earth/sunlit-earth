@@ -281,7 +281,7 @@ mod shell;
 /// wallpaper on a configuration nobody has verified is the worst outcome
 /// available.
 pub(crate) fn set_wallpaper_job(
-    job: &crate::engine::wallpaper_sink::WallpaperJob,
+    job: &crate::wallpaper::sink::WallpaperJob,
 ) -> Result<String, String> {
     use crate::display::layout::DisplayMode;
 

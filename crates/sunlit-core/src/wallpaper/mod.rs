@@ -19,6 +19,7 @@ use tracing::{debug, warn};
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod sink;
 #[cfg(windows)]
 mod windows;
 
@@ -433,11 +434,11 @@ impl Publication {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) fn write_job(
         &mut self,
-        job: &crate::engine::wallpaper_sink::WallpaperJob,
+        job: &crate::wallpaper::sink::WallpaperJob,
     ) -> Result<WrittenImages, String> {
         use std::sync::Arc;
 
-        use crate::engine::wallpaper_sink::Frame;
+        use crate::wallpaper::sink::Frame;
 
         let mut written: Vec<(Arc<Frame>, PathBuf)> = Vec::new();
         let mut paths: Vec<Option<PathBuf>> = Vec::with_capacity(job.monitors.len());

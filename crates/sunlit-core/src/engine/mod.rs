@@ -11,6 +11,7 @@ mod cover;
 pub mod excursion;
 mod handle;
 mod loading;
+mod memory_budget;
 mod protocol;
 mod publish;
 mod schedule;
@@ -448,7 +449,7 @@ impl Engine {
         info!("engine started");
         if self.metrics.is_some() {
             // Leave a startup baseline so a short run is still comparable.
-            crate::memory::record_metrics_sample(self.renderer.texture_resolution());
+            self.record_metrics();
         }
         loop {
             match self.rx.recv_timeout(self.wait()) {
@@ -968,7 +969,7 @@ impl Engine {
         if let Some(metrics) = &mut self.metrics
             && metrics.due(now)
         {
-            crate::memory::record_metrics_sample(self.renderer.texture_resolution());
+            self.record_metrics();
         }
 
         if self.surface.is_some() {
@@ -1428,6 +1429,13 @@ impl Engine {
             debug!("the cloud layer has nothing to show yet");
         }
         self.emit(EngineEvent::CloudsSettled { drawn });
+    }
+
+    /// Append a memory sample to the metrics file, held against the budget of
+    /// the width the textures load at, which is what most of it is spent on.
+    fn record_metrics(&self) {
+        let width = self.renderer.texture_resolution();
+        crate::memory::record_metrics_sample(width, memory_budget::private_bytes_budget(width));
     }
 
     fn emit(&self, event: EngineEvent) {

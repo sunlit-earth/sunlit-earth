@@ -216,12 +216,16 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 1. **Pushes and CI runs need no separate approval.** At kickoff the maintainer allowed pushing `refactor/quality` and running CI jobs on it whenever a gate needs one, and asked for a draft pull request from the start. The approvals in the gate table for waves 3 and 4 are thereby given. Job branches are not pushed.
 2. **`cargo unit` excludes `sunlit-ui` by name** (B). `--lib` builds a library's test harness even where the manifest says `test = false`, which cost 32.6 s of compiling for no test.
 3. **`macos-build.yml` runs `cargo unit --locked` in its unit test step** (B), so that it covers the `logic` targets.
+4. **The auto-refresh callbacks moved to `ui_callbacks.rs`** (A1). `app` is private, so a test could not reach them, and `apply_whole_config` needs the same state. `tray::follow_auto_refresh`, a setter with one caller left, is folded into `tray::wire`.
+5. **Load Defaults and Revert to Saved do not refresh the wallpaper at once when they turn the auto-refresh on** (A1). The plan left this open. They put settings back, and the schedule counts one interval from there. They also drop an interval change whose delayed save is pending, which would otherwise have written the defaults to disk.
+6. **A2 starts before the rest of wave 1 is merged.** It depends on A1 alone and shares no file with C1 or X1. At most three implementers still run at a time.
 
 ## Validation record
 
 | Job | Round | Major | Minor | Outcome |
 |---|---|---|---|---|
 | B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
+| A1 | 1 | 0 | 2 | A stale comment and an import order, fixed at the merge. All five mutations of the fix are caught by the new cases |
 
 ## Open items
 

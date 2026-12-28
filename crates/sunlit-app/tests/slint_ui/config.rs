@@ -47,10 +47,9 @@ fn test_load_defaults_fires_a_callback_that_can_reset_the_window() {
 /// Load-defaults through the callback the app registers, rather than one this
 /// test writes.
 ///
-/// `apply_whole_config` is what load-defaults and reset both run, and it is
-/// four things at once: the window, the diagram, the two settings the engine
-/// holds itself because they are not in `SceneParams`, and the push. The combo
-/// indices' second write lands on an event loop this backend does not run; the
+/// `apply_whole_config` is what load-defaults and reset both run. It sets the
+/// window and the diagram, sends the engine what is not in `SceneParams`, and
+/// pushes the rest. The combo indices' second write lands on an event loop this backend does not run; the
 /// first, which the push reads, is the next case's.
 #[test]
 fn test_load_defaults_applies_the_whole_config_the_app_would() {

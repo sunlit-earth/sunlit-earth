@@ -1,9 +1,10 @@
 //! The pointer, the keyboard and the menus.
 
-use crate::support::find::{labeled, point_in, the_element};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::ComponentHandle;
 use sunlit_earth::MainWindow;
+
+use crate::support::find::{labeled, point_in, the_element};
 
 /// Press and release the left button at `position`.
 pub(crate) fn press_at(window: &MainWindow, position: slint::LogicalPosition) {

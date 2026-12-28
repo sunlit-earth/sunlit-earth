@@ -7,6 +7,15 @@ How the code is organized and why: the crate split, the engine thread and its cl
 ```
 sunlit-earth/
   crates/
+    sunlit-platform/ # what is asked of the operating system and the user's files; no wgpu, no scene
+      src/wallpaper/ # the job and the sink, the publish and generation lifecycle, one file per OS
+      src/display/   # monitors, outputs, the layout geometry, the change watcher, one file per OS
+      src/desktop/   # the Linux desktop backends as data, with xfce.rs and kde.rs
+      src/cover/     # whether another application covers the desktop, one probe per OS
+      src/user_state.rs  # the one owner of the user's folders and state; only main claims it
+      src/files.rs   # the one temporary name and atomic TOML write
+      src/image_file.rs  # write_image: PNG or JPEG, progress, cancel, the one image writer
+      src/notify.rs  # the callback a background producer wakes its consumer with
     sunlit-core/     # headless: no Slint, no window, no event loop
       shaders/       # WGSL, one file per section, joined by renderer/gpu_setup.rs
       src/assets/    # texture loading, cube face layout, tile packs and their transcoder, cloud source + updater, texture mailbox
@@ -21,19 +30,12 @@ sunlit-earth/
       src/scene/     # camera, sky state (astronomy FFI), sun reference path, moon placement, datetime;
                      # sky_lens.rs, limb_extinction.rs and disk_occlusion.rs beside sun_occlusion.rs;
                      # framing.rs (the short edge rule per output), eclipse.rs with eclipse/
-      src/wallpaper/ # the job and the sink, the publish and generation lifecycle, one file per OS
-      src/display/   # monitors, outputs, the layout geometry, the change watcher, one file per OS
-      src/desktop/   # the Linux desktop backends as data, with xfce.rs and kde.rs
       src/config/    # AppConfig, QualityTier, persistence; migrate.rs, window_geometry.rs
       src/memory/    # per-OS process counters, the metrics CSV
       src/memory_report.rs  # the four-section report of where the memory is
       src/update/    # the update check: the release file, its kept state, the source, the thread
       src/clock.rs   # injectable time
       src/sample_count.rs  # which MSAA counts are offered and drawn with
-      src/notify.rs  # the callback a background producer wakes its consumer with
-      src/files.rs   # the one temporary name and atomic TOML write
-      src/user_state.rs  # the one owner of the user's folders and state; only main claims it
-      src/image_file.rs  # write_image: PNG or JPEG, progress, cancel, the one image writer
       src/params.rs  # SceneParams, ParamsDigest, gamma slider mapping
       tests/         # engine/ and render_pipeline/ (directory targets), logic/, soak, golden
     sunlit-app/      # Slint shell: window, tray, IPC, config bridge
@@ -63,6 +65,10 @@ sunlit-earth/
 ```
 
 The package inside `crates/sunlit-app` is still named `sunlit-earth`, so the binary, `CARGO_BIN_EXE_sunlit-earth`, and `target/release/sunlit-earth.exe` in the release workflow are unchanged by the directory name.
+
+The crates depend on each other in one direction: `sunlit-earth` on `sunlit-core` and `sunlit-ui`, `sunlit-core` on `sunlit-platform`, and `sunlit-platform` and `sunlit-ui` on no crate of this workspace. The xtask depends on none of them.
+
+`crates/sunlit-platform` holds what asks the operating system for something: the displays, the wallpaper setters, the covering windows, the user's folders. Nothing in it needs the scene or a GPU, so an edit to the renderer, the scene or the engine does not recompile it, its tests run without building `wgpu` or `naga`, and most of the per-OS dependencies are in its manifest alone. `sunlit-core` re-exports `cover`, `desktop`, `display`, `env_override`, `image_file`, `user_state` and `wallpaper`, which is how the app and the tests reach them; the core's own code names `sunlit_platform` directly. How `Framing` turns a screen into what is drawn on it is the scene's and stays in the core.
 
 `crates/sunlit-ui` exists to keep the code `slint-build` generates out of the edit loop. That code is about 10 MB of Rust, and while `slint::include_modules!()` sat in `sunlit-earth`'s own root, every edit to a Rust file of the app and every edit to `sunlit-core` recompiled it along with the rest of the library. In its own crate it is compiled again only when a `.slint` file changes, and `sunlit-earth` re-exports it with `pub use sunlit_ui::*`, so `sunlit_earth::MainWindow` and every other generated name keep their paths. On the Windows development desktop, after a one-line edit, a debug `cargo build` went from 15.0 s to 5.5 s in the app and from 15.7 s to 7.9 s in core, and `cargo test --no-run` from 21.0 s to 10.1 s and from 23.5 s to 16.3 s (medians of three runs). The crate holds no Rust logic: the callbacks, the models and the window bridge stay in `sunlit-app`, because the point of the crate is that nobody edits it while working on Rust code. The plan is [plans/2026-10-25-sunlit-ui-crate-plan.md](plans/2026-10-25-sunlit-ui-crate-plan.md).
 
@@ -360,9 +366,9 @@ The budget is a function of the texture resolution rather than one constant (`en
 
 ## Environment knobs
 
-All `SUNLIT_EARTH_*` variables that carry a value go through `sunlit_core::env_override`, which treats unset and blank the same.
+All `SUNLIT_EARTH_*` variables that carry a value go through `sunlit_platform::env_override`, which core re-exports, which treats unset and blank the same.
 
-The data folder, the config file, the caches and the metrics folder, the four locations `SUNLIT_EARTH_DATA_DIR`, `SUNLIT_EARTH_CONFIG`, `SUNLIT_EARTH_CACHE_DIR` and `SUNLIT_EARTH_METRICS_DIR` move, are resolved in one place, `sunlit_core::user_state`, which also guards the state that is not a path: the start on login entry, the browser and file manager opener, and the desktop wallpaper. It answers only once the process has claimed user state, which the binary's `main` does as its first statement, for every mode and subcommand, and which the library and the tests never do. Unclaimed, it panics before it reads a variable, so a test that resolves the user's config fails rather than writing it; see "User state" in [testing.md](testing.md#conventions).
+The data folder, the config file, the caches and the metrics folder, the four locations `SUNLIT_EARTH_DATA_DIR`, `SUNLIT_EARTH_CONFIG`, `SUNLIT_EARTH_CACHE_DIR` and `SUNLIT_EARTH_METRICS_DIR` move, are resolved in one place, `sunlit_platform::user_state`, which also guards the state that is not a path: the start on login entry, the browser and file manager opener, and the desktop wallpaper. It answers only once the process has claimed user state, which the binary's `main` does as its first statement, for every mode and subcommand, and which the library and the tests never do. Unclaimed, it panics before it reads a variable, so a test that resolves the user's config fails rather than writing it; see "User state" in [testing.md](testing.md#conventions).
 
 | Variable | Effect |
 |---|---|
@@ -384,7 +390,7 @@ The data folder, the config file, the caches and the metrics folder, the four lo
 
 wgpu reads its own variables for the instance flags (`wgpu::InstanceFlags::with_env`): `WGPU_VALIDATION`, `WGPU_DEBUG`, `WGPU_GPU_BASED_VALIDATION` and the rest, where `0` clears a flag and any other value sets it. A debug build turns validation on, except in the windowed app, which calls `wgpu_init::without_validation()` before the engine starts: on Windows validation loads the D3D12 debug layer, and with a device created beside it the OpenGL driver refuses a context, so Slint's renderer fails with `Error creating OpenGL display ... with glutin: not found`. Seen on an AMD Radeon RX 6800 XT with its monitor attached and not while the machine's KVM switch had it on another computer. `WGPU_VALIDATION=1` puts validation back into the app, and the error with it. `WGPU_ADAPTER_NAME` picks the adapter by a case-insensitive substring of its name. The backend options are not read from the environment: Direct3D 12 compiles shaders with FXC whatever `WGPU_DX12_COMPILER` says, since wgpu 30's default would take DXC wherever a `dxcompiler.dll` is on the search path, so two machines running one build would translate the shaders differently, and the WARP goldens are FXC's.
 
-The e2e harness and the xtask read seven more. They do not go through `env_override` (the xtask does not depend on `sunlit-core`), but they follow the same blank-is-unset rule.
+The e2e harness and the xtask read seven more. They do not go through `env_override` (the xtask depends on no crate of the app), but they follow the same blank-is-unset rule.
 
 | Variable | Effect |
 |---|---|
@@ -408,10 +414,10 @@ The e2e harness and the xtask read seven more. They do not go through `env_overr
 - `ureq` (rustls): cloud fetching and the update check. `crossbeam-channel`: engine command and reply channels
 - `semver` and `serde_json`: reading the release file and comparing its versions with the running one
 - `interprocess`: local socket IPC. `single-instance`: the OS mutex (app only)
-- `windows-sys`: Win32 FFI, `SystemParametersInfoW`, `EnumDisplayMonitors`, `GetMonitorInfoW`, `GetProcessMemoryInfo` in core; `AttachConsole` in the app
+- `windows-sys`: Win32 FFI, `SystemParametersInfoW`, `EnumDisplayMonitors` and `GetMonitorInfoW` in `sunlit-platform`; `GetProcessMemoryInfo`, the thread priority and the window's place in core; `AttachConsole` in the app
 - `mach2`: Mach FFI on macOS, for `task_info(TASK_VM_INFO)` in `memory.rs` and nothing else. Declarations only; the `unsafe` call site is ours
-- `libc`: macOS only, for `pthread_set_qos_class_self_np` in `thread_priority.rs` and nothing else, which neither `rustix` nor the `objc2` and `dispatch2` crates declare. About thirty crates of the macOS build already depend on it, so it adds no download. Declarations only; the `unsafe` call site is ours
-- `objc2`, `objc2-app-kit`, `objc2-foundation`, `objc2-core-foundation`, `objc2-core-graphics`, `dispatch2`: macOS only, for the display query, the display watcher and the wallpaper setter. All but one were already in the tree through Slint's winit backend, which is why the macOS arms cost one new download rather than six. Declarations only, as `mach2` is; every `unsafe` call site is ours and carries its own argument. Default features stay on, which is what Slint's own dependency does, so `cargo test -p sunlit-core` compiles the same crates the app does rather than a differently-featured copy of them; `objc2-core-graphics` additionally names the four features outside that set which the display query is made of
+- `libc`: macOS only, for `pthread_set_qos_class_self_np` in core's `thread_priority.rs` and nothing else, which neither `rustix` nor the `objc2` and `dispatch2` crates declare. About thirty crates of the macOS build already depend on it, so it adds no download. Declarations only; the `unsafe` call site is ours
+- `objc2`, `objc2-app-kit`, `objc2-foundation`, `objc2-core-foundation`, `objc2-core-graphics`, `dispatch2`: macOS only, in `sunlit-platform`, for the display query, the display watcher and the wallpaper setter. All but one were already in the tree through Slint's winit backend, which is why the macOS arms cost one new download rather than six. Declarations only, as `mach2` is; every `unsafe` call site is ours and carries its own argument. Default features stay on, which is what Slint's own dependency does, so `cargo test -p sunlit-core` compiles the same crates the app does rather than a differently-featured copy of them; `objc2-core-graphics` additionally names the four features outside that set which the display query is made of
 - `objc2-color-sync`: macOS only, and only for `CGDisplayCreateUUIDFromDisplayID`, which is the one display id that survives a reboot and which CoreGraphics does not export
 - `icns`: the macOS icon bake (xtask only). Pure Rust, so the `.icns` a release ships is produced by whichever host runs the bake rather than by Apple's `iconutil`. Only the `pngio` feature, which encodes the 256 px entries and larger; not `jp2io`, which decodes the JPEG 2000 entries of icons this project never reads
 - `signal-hook`: both Unixes, and only for `session_end`. A signal handler may call almost nothing and quitting a Slint event loop is not on the list, so the delivery has to reach an ordinary thread first; this crate does that with a self-pipe, which is why it is a dependency rather than a scoped `unsafe` around `libc::signal`

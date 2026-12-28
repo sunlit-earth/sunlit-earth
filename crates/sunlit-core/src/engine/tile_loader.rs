@@ -1015,6 +1015,8 @@ impl TileLoader {
         self.last_wanted.clear();
         self.taken.clear();
         self.taken_set.clear();
+        self.in_view = 0;
+        self.beyond = 0;
         self.inputs = None;
         let mut slot = self.shared.lock();
         slot.epoch = self.epoch;
@@ -1566,6 +1568,25 @@ mod tests {
             [a[0], a[1], a[2]],
             "the two tiles wanted once go first, then the older of the two wanted twice"
         );
+    }
+
+    #[test]
+    fn a_purge_leaves_no_count_of_the_set_it_dropped() {
+        let dir = ScratchDir::new("tile_loader_purge_counts");
+        let pack = day_pack(&dir);
+        let tiles = stored(&pack);
+        let mut loader = loader(1, &pack);
+        let mut stand = Stand::new(3);
+        loader.apply(&wanted(&tiles[..5]), &mut stand);
+        let before = loader.report(&stand);
+        assert!(before.in_view > 0 && before.beyond > 0);
+
+        loader.purge(&mut stand);
+
+        assert_eq!(loader.missing_by_surface(&stand), (0, 0));
+        let after = loader.report(&stand);
+        assert_eq!((after.in_view, after.beyond), (0, 0));
+        assert_eq!(after.wanted, [] as [TileId; 0]);
     }
 
     #[test]

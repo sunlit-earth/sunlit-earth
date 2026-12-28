@@ -20,7 +20,7 @@ fn metrics_test_dir(name: &str) -> ScratchDir {
 #[test]
 fn the_metrics_file_is_in_the_metrics_folder() {
     let dir = metrics_test_dir("resolution");
-    let _guard = crate::user_state::scratch_for_this_thread(dir.path());
+    let _guard = sunlit_platform::user_state::scratch_for_this_thread(dir.path());
     assert_eq!(metrics_path(), Some(dir.join(METRICS_FILE_NAME)));
 }
 

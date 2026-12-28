@@ -210,7 +210,7 @@ const ALLOWED: [(&str, &str, &str); 5] = [
         "system_dir() calls require before reading it",
     ),
     (
-        "sunlit-core/src/wallpaper/windows.rs",
+        "sunlit-platform/src/wallpaper/windows.rs",
         "HKEY_CURRENT_USER",
         "only a publish writes it, and SystemWallpaper's publish calls require",
     ),
@@ -224,8 +224,8 @@ const BINARY: [&str; 3] = ["CARGO_BIN_EXE_sunlit-earth", "SUNLIT_EARTH_BIN", "bi
 
 /// This module and its tests, which may name every token.
 const THIS_MODULE: [&str; 2] = [
-    "sunlit-core/src/user_state.rs",
-    "sunlit-core/src/user_state/tests.rs",
+    "sunlit-platform/src/user_state.rs",
+    "sunlit-platform/src/user_state/tests.rs",
 ];
 
 /// The one file that may claim user state.
@@ -409,7 +409,7 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
 fn nothing_reaches_user_state_around_this_module() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    for krate in ["sunlit-core", "sunlit-app", "sunlit-ui"] {
+    for krate in ["sunlit-platform", "sunlit-core", "sunlit-app", "sunlit-ui"] {
         for part in ["src", "tests"] {
             let dir = crates.join(krate).join(part);
             if dir.is_dir() {

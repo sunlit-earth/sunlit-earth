@@ -161,7 +161,7 @@ impl CloudWorker {
 pub(super) fn spawn_cloud_worker(
     source: Arc<dyn CloudSource>,
     mailbox: TextureMailbox,
-    notify: crate::notify::NotifyFn,
+    notify: sunlit_platform::notify::NotifyFn,
     cache_dir: Option<PathBuf>,
     interval: Duration,
     now: Duration,

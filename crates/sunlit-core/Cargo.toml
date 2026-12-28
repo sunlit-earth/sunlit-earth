@@ -8,12 +8,12 @@ description = "Headless rendering engine for Sunlit Earth"
 publish = false
 
 [dependencies]
+sunlit-platform = { path = "../sunlit-platform" }
 wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
 pollster.workspace = true
 image.workspace = true
-png.workspace = true
 ureq.workspace = true
 jxl-oxide.workspace = true
 astronomy-engine-bindings.workspace = true
@@ -22,7 +22,6 @@ serde.workspace = true
 serde_json.workspace = true
 semver.workspace = true
 toml.workspace = true
-dirs.workspace = true
 tracing.workspace = true
 crossbeam-channel.workspace = true
 dds = { workspace = true, features = ["rayon"] }
@@ -35,33 +34,17 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_Dwm",
-    "Win32_UI_Shell",
     "Win32_Foundation",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
-    "Win32_System_LibraryLoader",
 ] }
-windows = { workspace = true, features = ["Win32_UI_Shell", "Win32_System_Com"] }
-winreg.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb.workspace = true
-zbus.workspace = true
-wayland-client.workspace = true
-wayland-protocols-wlr.workspace = true
 rustix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc.workspace = true
 mach2.workspace = true
-objc2.workspace = true
-objc2-app-kit.workspace = true
-objc2-foundation.workspace = true
-objc2-core-foundation.workspace = true
-objc2-core-graphics.workspace = true
-objc2-color-sync.workspace = true
-dispatch2.workspace = true
 
 [dev-dependencies]
 approx.workspace = true

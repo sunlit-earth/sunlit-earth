@@ -41,7 +41,7 @@ fn resolve_update_url(raw: Option<&str>) -> String {
 
 /// The release file's URL, honoring `SUNLIT_EARTH_UPDATE_URL`.
 pub fn update_url() -> String {
-    resolve_update_url(crate::env_override(ENV_UPDATE_URL).as_deref())
+    resolve_update_url(sunlit_platform::env_override(ENV_UPDATE_URL).as_deref())
 }
 
 fn resolve_scheduled(enabled: bool, suppressed: bool) -> bool {

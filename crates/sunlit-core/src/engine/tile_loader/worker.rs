@@ -9,9 +9,9 @@ use std::time::Duration;
 use crossbeam_channel::Sender;
 
 use crate::assets::tiles::{Pack, PackKind};
-use crate::notify::NotifyFn;
 use crate::renderer::tiles::{TileId, TileTexels, decode_tile};
 use crate::thread_priority;
+use sunlit_platform::notify::NotifyFn;
 
 /// The slot the engine publishes to and the workers claim from.
 pub(super) struct Slot {

@@ -526,7 +526,8 @@ fn a_stop_mid_build_leaves_no_pack_and_the_next_start_sweeps_a_killed_one() {
     );
 
     // What a process killed while it wrote March leaves behind.
-    let orphan = crate::files::unfinished(&pack_path(&setup.cache(), Day(2)), UNFINISHED_SUFFIX);
+    let orphan =
+        sunlit_platform::files::unfinished(&pack_path(&setup.cache(), Day(2)), UNFINISHED_SUFFIX);
     fs::write(&orphan, b"half a pack").expect("write the orphan");
     let status = settled(&setup.start(2, &Probe::new()));
     assert_eq!(status.ready, order(2));
@@ -538,7 +539,8 @@ fn a_current_pack_has_what_a_killed_build_left_swept_at_the_check() {
     let setup = Setup::new("sweep_current");
     let status = settled(&setup.start(2, &Probe::new()));
     assert_eq!(status.ready.len(), PACKS);
-    let orphan = crate::files::unfinished(&pack_path(&setup.cache(), Day(2)), UNFINISHED_SUFFIX);
+    let orphan =
+        sunlit_platform::files::unfinished(&pack_path(&setup.cache(), Day(2)), UNFINISHED_SUFFIX);
     fs::write(&orphan, b"half a pack").expect("write the orphan");
 
     let probe = Probe::new();

@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::color::Rgb8;
-use crate::display::layout::DisplayMode;
+use sunlit_platform::display::layout::DisplayMode;
 use tracing::warn;
 
 use crate::scene::camera::{CAMERA_FOV_MAX, CAMERA_FOV_MIN, CameraParams};
@@ -590,9 +590,9 @@ impl Default for AppConfig {
     }
 }
 
-/// The config file, as [`crate::user_state::config_file`] resolves it.
+/// The config file, as [`sunlit_platform::user_state::config_file`] resolves it.
 pub(crate) fn config_path() -> Option<PathBuf> {
-    crate::user_state::config_file()
+    sunlit_platform::user_state::config_file()
 }
 
 /// Load the app configuration from the standard path.
@@ -738,7 +738,7 @@ fn back_up(path: &Path, version: u32, original: &str) -> bool {
 
 /// Put `bytes` at `path` in one step, leaving nothing behind on a failure.
 fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let unfinished = crate::files::unfinished(path, "~");
+    let unfinished = sunlit_platform::files::unfinished(path, "~");
     fs::write(&unfinished, bytes)
         .and_then(|()| fs::rename(&unfinished, path))
         .inspect_err(|_| {
@@ -821,7 +821,7 @@ fn save_config_to(config: &AppConfig, path: &Path) {
             earth: config.clone(),
         },
     };
-    crate::files::write_toml(&file, path, "config");
+    sunlit_platform::files::write_toml(&file, path, "config");
     not_loaded().remove(path);
 }
 

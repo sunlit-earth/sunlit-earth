@@ -39,11 +39,11 @@ pub use app::run;
 
 pub use sunlit_ui::*;
 
-/// The scratch-directory helper, shared with `sunlit-core`'s own unit tests.
+/// The scratch-directory helper, shared with the other crates' tests.
 ///
-/// `sunlit_core::test_support` is `#[cfg(test)]`, so it is not on the library's
+/// `sunlit_platform::test_support` is `#[cfg(test)]`, so it is not on the library's
 /// public surface; the file is taken by path the same way the integration
 /// targets take it.
 #[cfg(test)]
-#[path = "../../sunlit-core/src/test_support.rs"]
+#[path = "../../sunlit-platform/src/test_support.rs"]
 mod test_support;

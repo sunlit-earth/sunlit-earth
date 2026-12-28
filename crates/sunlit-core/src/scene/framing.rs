@@ -19,8 +19,8 @@
 //! the second, and [`OutputParams`](crate::params::OutputParams) is the proof
 //! that a render went through it.
 
-use crate::display::layout::Rect;
 use crate::scene::sky_lens::{SKY_FOV_MAX, SKY_FOV_MIN};
+use sunlit_platform::display::layout::Rect;
 
 /// The framing values a render takes from the settings, before any output is
 /// known.

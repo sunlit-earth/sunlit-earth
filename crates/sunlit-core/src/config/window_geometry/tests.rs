@@ -56,7 +56,7 @@ fn validated_geometry_none_when_zero_size() {
 /// small enough to move or shrink the window, but never to grow it.
 #[test]
 fn validated_geometry_accepts_on_screen() {
-    if cfg!(windows) && crate::display::monitors().is_none_or(|m| m.is_empty()) {
+    if cfg!(windows) && sunlit_platform::display::monitors().is_none_or(|m| m.is_empty()) {
         println!("skipping: this session enumerates no monitor");
         return;
     }
@@ -209,7 +209,7 @@ fn a_window_that_fits_comes_back_unchanged() {
 #[test]
 #[cfg(windows)]
 fn the_windows_frame_has_borders_and_a_caption_with_a_menu() {
-    crate::display::ensure_dpi_awareness();
+    sunlit_platform::display::ensure_dpi_awareness();
     let frame = frame_at(rect(100, 100, 800, 600));
     println!("frame: {frame:?}");
     assert!(frame.left > 0 && frame.left == frame.right, "{frame:?}");

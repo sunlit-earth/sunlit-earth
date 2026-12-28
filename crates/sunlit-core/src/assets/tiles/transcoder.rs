@@ -540,7 +540,7 @@ impl Worker {
                 return;
             }
             if self.is_current(kind) {
-                crate::files::sweep_unfinished(
+                sunlit_platform::files::sweep_unfinished(
                     &super::pack_path(&self.config.cache_dir, kind),
                     UNFINISHED_SUFFIX,
                 );

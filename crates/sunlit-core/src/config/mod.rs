@@ -1719,7 +1719,7 @@ sky_fov = 111.0
         save_config_to(&loaded, &path);
         drop(lock);
         assert_eq!(fs::read_to_string(&path).expect("the config"), original);
-        assert!(kept_aside(&path).is_empty());
+        assert_eq!(kept_aside(&path), [] as [String; 0]);
 
         save_config_to(&loaded, &path);
         assert_eq!(

@@ -14,6 +14,7 @@ mod commands;
 mod guest;
 mod host;
 mod provider;
+mod release;
 mod runner;
 #[cfg(test)]
 mod script_syntax;
@@ -501,7 +502,7 @@ mod tests {
     #[test]
     fn the_docs_spell_out_every_flag_bundle_takes() {
         let usage = check_usage_lines("bundle", 4, &["CLAUDE.md"]);
-        for platform in <bundle::Platform as clap::ValueEnum>::value_variants() {
+        for platform in <crate::release::platform::Platform as clap::ValueEnum>::value_variants() {
             let slug = platform.slug();
             assert!(
                 usage.contains(slug),

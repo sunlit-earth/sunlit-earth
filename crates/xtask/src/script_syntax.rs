@@ -216,13 +216,16 @@ fn generated_linux_scripts() -> Vec<(String, String)> {
     vec![
         (
             "dist: build".to_owned(),
-            crate::commands::dist::build_job(crate::provider::target::Target::Linux, &pinned),
+            crate::commands::dist::build_job::build_job(
+                crate::provider::target::Target::Linux,
+                &pinned,
+            ),
         ),
         (
             "dist: verify the bundle".to_owned(),
-            crate::commands::dist::verify_job(
+            crate::commands::dist::verify::verify_job(
                 crate::provider::target::Target::Linux,
-                &crate::commands::dist::Verification::Bundle {
+                &crate::commands::dist::verify::Verification::Bundle {
                     exe: "/var/lib/sunlit-e2e/sunlit-earth-0.1.0-linux/sunlit-earth",
                     empty: "/var/lib/sunlit-e2e/empty-textures",
                 },
@@ -230,9 +233,9 @@ fn generated_linux_scripts() -> Vec<(String, String)> {
         ),
         (
             "dist: verify the loose binary".to_owned(),
-            crate::commands::dist::verify_job(
+            crate::commands::dist::verify::verify_job(
                 crate::provider::target::Target::Linux,
-                &crate::commands::dist::Verification::Loose {
+                &crate::commands::dist::verify::Verification::Loose {
                     exe: "/var/lib/sunlit-e2e/bin/sunlit-earth",
                 },
             ),

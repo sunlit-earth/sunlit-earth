@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::commands::bundle::{self, Arch, Format, Platform};
+use crate::commands::bundle::layout::{self, Format};
+use crate::commands::bundle::{self, archive};
+use crate::release::platform::{Arch, Platform};
 use crate::runner::{Cmd, Runner, powershell, ps_quote};
 use crate::store;
 use crate::util;
@@ -66,7 +68,7 @@ pub fn archive_version(file_name: &str) -> Option<&str> {
         Format::Zip.extension()
     );
     file_name
-        .strip_prefix(bundle::PACKAGE)?
+        .strip_prefix(layout::PACKAGE)?
         .strip_prefix('-')?
         .strip_suffix(suffix.as_str())
         .filter(|version| version.starts_with(|c: char| c.is_ascii_digit()))
@@ -81,7 +83,7 @@ pub fn numeric_version(version: &str) -> &str {
 pub fn installer_stem(version: &str) -> String {
     format!(
         "{}-setup",
-        bundle::bundle_name(version, Platform::Windows, Arch::X86_64)
+        layout::bundle_name(version, Platform::Windows, Arch::X86_64)
     )
 }
 
@@ -252,7 +254,7 @@ fn running_query(script: &str) -> Result<String, String> {
          }}
          $found
 ",
-        name = ps_quote(bundle::PACKAGE),
+        name = ps_quote(layout::PACKAGE),
         mutex = ps_quote(mutex),
     ))
 }
@@ -302,7 +304,7 @@ fn check_registration(found: &Registration, version: &str, dir: &Path) -> Result
         .shortcut
         .as_deref()
         .ok_or("the installer wrote no Start menu shortcut")?;
-    if !is_within(target, &dir.join(bundle::exe_name(Platform::Windows))) {
+    if !is_within(target, &dir.join(layout::exe_name(Platform::Windows))) {
         return Err(format!("the Start menu shortcut starts {target}"));
     }
     Ok(())
@@ -423,7 +425,7 @@ impl Verification<'_> {
             &self.work.join("install.log"),
         )?;
         check_registration(&self.places.read(self.runner)?, self.version, &dir)?;
-        check_files(self.archived, &bundle::walk(&dir)?)?;
+        check_files(self.archived, &archive::walk(&dir)?)?;
         println!(
             "  installed {}, registered, in the Start menu",
             util::count(self.archived.len(), "file")
@@ -432,7 +434,7 @@ impl Verification<'_> {
         let render = self.work.join("render");
         let delta = bundle::render_comparison(
             self.runner,
-            &dir.join(bundle::exe_name(Platform::Windows)),
+            &dir.join(layout::exe_name(Platform::Windows)),
             &render,
         )?;
         println!("  the installed copy rendered: {delta:.2} of a channel step from the grid");
@@ -514,7 +516,7 @@ pub fn run(runner: &dyn Runner, options: &Options) -> Result<u8, String> {
             format!(
                 "{} is not named like a Windows release archive, {}",
                 archive.display(),
-                bundle::archive_name("<version>", Platform::Windows, Arch::X86_64)
+                layout::archive_name("<version>", Platform::Windows, Arch::X86_64)
             )
         })?;
 
@@ -538,13 +540,13 @@ pub fn run(runner: &dyn Runner, options: &Options) -> Result<u8, String> {
     let stage = out.join(STAGE_DIR);
     let _ = std::fs::remove_dir_all(&stage);
     let outcome = (|| {
-        bundle::unpack(Format::Zip, &archive, &stage)?;
-        let source = stage.join(bundle::bundle_name(
+        archive::unpack(Format::Zip, &archive, &stage)?;
+        let source = stage.join(layout::bundle_name(
             version,
             Platform::Windows,
             Arch::X86_64,
         ));
-        let exe = source.join(bundle::exe_name(Platform::Windows));
+        let exe = source.join(layout::exe_name(Platform::Windows));
         let built_for = Arch::of(&exe)?;
         if built_for != (Platform::Windows, Arch::X86_64) {
             return Err(format!(
@@ -561,7 +563,7 @@ pub fn run(runner: &dyn Runner, options: &Options) -> Result<u8, String> {
                 places,
                 setup: &setup,
                 version,
-                archived: &bundle::walk(&source)?,
+                archived: &archive::walk(&source)?,
                 work: out.join(VERIFY_DIR),
             }
             .run()?;

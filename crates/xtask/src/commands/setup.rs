@@ -430,8 +430,8 @@ fn ssh_key_step(inputs: &SetupInputs, store: &Store, host: HostOs) -> Step {
     } else {
         format!(
             "mkdir -p {parent} && ssh-keygen -t ed25519 -N '' -C sunlit-e2e -f {key}",
-            parent = shell_quote(&key.parent().unwrap_or(&key).to_string_lossy()),
-            key = shell_quote(&key.to_string_lossy())
+            parent = crate::util::shell_quote(&key.parent().unwrap_or(&key).to_string_lossy()),
+            key = crate::util::shell_quote(&key.to_string_lossy())
         )
     };
     Step::new(
@@ -468,11 +468,6 @@ pub fn wsl_provision_script() -> String {
          su - \"$build_user\" -c 'command -v cargo >/dev/null 2>&1 || curl \
          --proto \"=https\" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y'\n"
     )
-}
-
-/// Single-quote a value for `sh`.
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', r"'\''"))
 }
 
 /// Parse the `RESTART_NEEDED=True` line an optional-feature step prints.

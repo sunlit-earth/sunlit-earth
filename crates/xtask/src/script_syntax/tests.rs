@@ -141,11 +141,11 @@ fn every_shell_script_the_linux_build_runs_parses() {
     // and nothing else reads it before a guest does.
     texts.push((
         "vm: place the screens".to_owned(),
-        crate::commands::vm::place_screens_command(),
+        crate::session::screens::place_screens_command(),
     ));
     texts.push((
         "vm: map the pointer".to_owned(),
-        crate::commands::vm::map_pointer_command(),
+        crate::session::screens::map_pointer_command(),
     ));
 
     for (name, text) in texts {

@@ -8,14 +8,19 @@ use std::time::Duration;
 
 use clap::ValueEnum;
 
-use crate::commands::vm;
 use crate::guest::artifacts::{self, GuestPaths};
+use crate::guest::build;
+use crate::guest::handover::WINDOWS_SLINT_BACKEND;
 use crate::guest::job;
 use crate::provider;
 use crate::provider::target::{Image, Target};
 use crate::runner::{Cmd, Runner};
+use crate::session;
+use crate::session::explain::{Prepared, Staging, lifecycle_explainer};
+use crate::session::request::BootRequest;
 use crate::store;
 use crate::store::state::StartReason;
+use crate::util::shell_quote;
 
 /// Where to run the suite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -54,27 +59,6 @@ pub fn job_timeout(target: Target) -> Duration {
     }
 }
 
-/// The Slint backend the Windows guest runs the app with.
-///
-/// A Hyper-V guest's synthetic display adapter offers no OpenGL, and Windows
-/// ships no software implementation of it, so Slint's default winit renderer
-/// (femtovg, which is GL) has nothing to initialize: the app dies with
-/// "Could not locate glCreateShader symbol" before its event loop starts, and
-/// every windowed case then times out waiting for the first frame. WARP covers
-/// wgpu and not this, because WARP is a Direct3D adapter and Slint asks for GL.
-///
-/// `winit-software` keeps the winit event loop, which is what the windowed cases
-/// are about, and swaps the renderer for Slint's CPU one: the same choice for
-/// Slint that WARP already is for wgpu in this guest. Slint parses the value as
-/// `<event loop>-<renderer>`, so this selects the software renderer by name
-/// rather than falling back to it; `renderer-software` is one of the crate's
-/// default features, so the renderer is compiled in.
-///
-/// The Linux guest needs no equivalent: Mesa is a software GL implementation
-/// and llvmpipe answers there, which is the same reason that guest has a GPU
-/// story for wgpu at all.
-pub const WINDOWS_SLINT_BACKEND: &str = "winit-software";
-
 /// The job script that runs the suite inside a guest.
 ///
 /// `--test-threads=1` on top of the suite's own `#[serial]` attributes: a guest
@@ -105,15 +89,12 @@ pub fn job_script(target: Target, paths: &GuestPaths) -> String {
              {textures}\
              export RUST_BACKTRACE=1\n\
              {harness} --ignored --test-threads=1 --nocapture\n",
-            app = artifacts::shell_quote(&paths.app),
-            fixtures = artifacts::shell_quote(&paths.fixtures),
+            app = shell_quote(&paths.app),
+            fixtures = shell_quote(&paths.fixtures),
             textures = paths.textures.as_ref().map_or_else(String::new, |dir| {
-                format!(
-                    "export SUNLIT_EARTH_TEXTURES={}\n",
-                    artifacts::shell_quote(dir)
-                )
+                format!("export SUNLIT_EARTH_TEXTURES={}\n", shell_quote(dir))
             }),
-            harness = artifacts::shell_quote(&paths.harness),
+            harness = shell_quote(&paths.harness),
             swaysock = LINUX_SWAYSOCK,
         ),
         Target::Windows => format!(
@@ -165,7 +146,7 @@ pub fn forward(target: Target, script: &str, lookup: impl Fn(&str) -> Option<Str
         .filter_map(|name| {
             let value = lookup(name).filter(|value| !value.trim().is_empty())?;
             Some(match target {
-                Target::Linux => format!("export {name}={}\n", artifacts::shell_quote(&value)),
+                Target::Linux => format!("export {name}={}\n", shell_quote(&value)),
                 Target::Windows => format!("set {name}={value}\r\n"),
             })
         })
@@ -183,7 +164,7 @@ pub fn run(
     location: Where,
     keep: bool,
     allow_expired: bool,
-    request: vm::BootRequest,
+    request: BootRequest,
 ) -> Result<u8, String> {
     match location.guest() {
         None if request.desktop.is_some() => Err(
@@ -238,7 +219,7 @@ fn run_in_guest(
     target: Target,
     keep: bool,
     allow_expired: bool,
-    request: vm::BootRequest,
+    request: BootRequest,
 ) -> Result<u8, String> {
     // The suite runs in the desktop image of that operating system, which is
     // the only one of its two images with a session to run windowed tests in.
@@ -259,9 +240,9 @@ fn run_in_guest(
     // running with nothing to run in it. On a host whose builder is a guest of
     // its own this is also the only order that works, because only one guest
     // runs at a time.
-    let built = artifacts::build(runner, &store, target, allow_expired)?;
+    let built = build::build(runner, &store, target, allow_expired)?;
 
-    let mut session = vm::boot(
+    let mut session = session::boot(
         runner,
         &store,
         image,
@@ -275,7 +256,7 @@ fn run_in_guest(
     let paths = match artifacts::stage(&store, &session, &built) {
         Ok(paths) => paths,
         Err(e) => {
-            println!("{}", vm::after_failure(&mut session, &store, keep));
+            println!("{}", session::after_failure(&mut session, &store, keep));
             return Err(e);
         }
     };
@@ -327,13 +308,13 @@ fn run_in_guest(
     if keep {
         // The run is over, so the console session is nobody's any more and the
         // guest can offer the enhanced session that would have taken it.
-        let enhanced_session = vm::hand_over(&mut session, &store);
+        let enhanced_session = session::hand_over(&mut session, &store);
         println!(
             "{}",
-            vm::lifecycle_explainer(
+            lifecycle_explainer(
                 image,
-                vm::Prepared {
-                    staged: vm::Staging::Done,
+                Prepared {
+                    staged: Staging::Done,
                     console: session.provider.kind(),
                     enhanced_session
                 }

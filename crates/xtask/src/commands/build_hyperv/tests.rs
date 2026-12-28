@@ -100,7 +100,7 @@ fn removing_the_vm_keeps_the_disk_and_refuses_a_running_guest() {
 #[test]
 fn the_probe_reads_state_boot_entry_and_address_in_one_go() {
     let script = probe_script(NAME);
-    for marker in ["STATE=", "BOOT=", "IP=", hyperv::QUERY_OK] {
+    for marker in ["STATE=", "BOOT=", "IP=", scripts::QUERY_OK] {
         assert!(script.contains(marker), "{script}");
     }
     assert!(script.contains("Get-VMFirmware"), "{script}");
@@ -126,7 +126,7 @@ fn a_probe_is_read_from_its_marker_lines() {
     assert!(probe.running());
     assert_eq!(probe.boot.as_deref(), Some("Drive DVD Drive"));
     assert_eq!(
-        hyperv::first_usable_ipv4(&probe.addresses),
+        scripts::first_usable_ipv4(&probe.addresses),
         Some("172.28.144.5".to_owned())
     );
     assert_eq!(probe.guest(), Guest::Running);

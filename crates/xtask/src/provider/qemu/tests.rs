@@ -941,3 +941,10 @@ fn the_overlay_is_a_child_with_the_backing_format_stated() {
     let backing = args.iter().position(|a| a == "-b").expect("backing flag");
     assert_eq!(args[backing + 1], "/srv/vm/images/linux/golden.qcow2");
 }
+
+#[test]
+fn the_accelerator_follows_the_host() {
+    assert_eq!(accelerator_for(HostOs::Windows), "whpx");
+    assert_eq!(accelerator_for(HostOs::Linux), "kvm");
+    assert_eq!(accelerator_for(HostOs::Other), "none");
+}

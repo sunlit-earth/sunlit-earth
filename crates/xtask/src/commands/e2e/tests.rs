@@ -30,12 +30,8 @@ fn the_host_target_is_not_a_guest() {
 
 use crate::provider::desktop::{Desktop, SessionType};
 
-fn asked(
-    desktop: Option<Desktop>,
-    session_type: Option<SessionType>,
-    screens: u16,
-) -> vm::BootRequest {
-    vm::BootRequest {
+fn asked(desktop: Option<Desktop>, session_type: Option<SessionType>, screens: u16) -> BootRequest {
+    BootRequest {
         desktop,
         session_type,
         screens,

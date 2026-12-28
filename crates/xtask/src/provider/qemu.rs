@@ -38,6 +38,24 @@ pub fn vnc_port(display: u16) -> u16 {
     VNC_BASE_PORT + display
 }
 
+/// The QMP port the Windows template opens for the boot key, and the one a
+/// build presses it on. Not the 4444 a running guest uses, so a build and a
+/// guest cannot collide.
+pub const BUILD_QMP_PORT: u16 = 4445;
+
+/// The QEMU accelerator to ask Packer for.
+///
+/// WHPX on Windows is the same "Windows Hypervisor Platform" feature the doctor
+/// checks for, and it coexists with `Hyper-V` because it runs on top of it. A
+/// host with neither still builds, just slowly, which is better than refusing.
+pub fn accelerator_for(host: HostOs) -> &'static str {
+    match host {
+        HostOs::Windows => "whpx",
+        HostOs::Linux => "kvm",
+        HostOs::Other => "none",
+    }
+}
+
 /// How far past its preferred port a pick may walk before giving up.
 ///
 /// Windows reserves ports in blocks of 100, so a walk has to clear one block
@@ -315,9 +333,10 @@ pub fn display_args(target: Target, console: (u32, u32), screens: u16) -> Vec<St
 /// was sent a move. So the extra tablets bought a second device that nothing
 /// spoke to, and there is one again.
 ///
-/// What makes the remaining one exact is in the guest: `vm::map_pointer_command`
-/// maps it to the primary output, so the first screen's window clicks where it
-/// points and the others are for looking at.
+/// What makes the remaining one exact is in the guest:
+/// `session::screens::map_pointer_command` maps it to the primary output, so the
+/// first screen's window clicks where it points and the others are for looking
+/// at.
 pub fn pointer_args(target: Target) -> Vec<String> {
     match target {
         Target::Windows => vec![
@@ -712,7 +731,7 @@ impl<'a> QemuProvider<'a> {
             image,
             memory_mb,
             cpus,
-            accelerator: crate::commands::build_image::accelerator_for(self.host).to_owned(),
+            accelerator: accelerator_for(self.host).to_owned(),
             ssh_port: if state.ssh_port == 0 {
                 SSH_PORT
             } else {
@@ -745,12 +764,6 @@ impl<'a> QemuProvider<'a> {
     }
 }
 
-/// Record how the guest will be reached, which is three loopback ports.
-///
-/// Picked now and recorded rather than fixed: `start` builds the command line
-/// from the record and everything later reads it too, and on a Windows host
-/// `WinNAT` reserves hundred-port blocks at moments of its own choosing, so a
-/// fixed port is a QEMU that exits before it has built the machine.
 /// What a stop or a destroy says at the moment it stops asking.
 ///
 /// Two ways to arrive here and they are not the same fault: a guest that was
@@ -767,6 +780,12 @@ pub fn insist_line(vm_name: &str, asked: bool, grace: Duration) -> String {
     format!("  {vm_name} {why}; killing it, so its disk will need a repair pass")
 }
 
+/// Record how the guest will be reached, which is three loopback ports.
+///
+/// Picked now and recorded rather than fixed: `start` builds the command line
+/// from the record and everything later reads it too, and on a Windows host
+/// `WinNAT` reserves hundred-port blocks at moments of its own choosing, so a
+/// fixed port is a QEMU that exits before it has built the machine.
 pub fn fill_in_address(state: &mut RunState) -> Result<(), String> {
     "127.0.0.1".clone_into(&mut state.ssh_host);
     GUEST_USER.clone_into(&mut state.ssh_user);

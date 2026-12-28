@@ -21,7 +21,7 @@ fn all_scripts() -> Vec<(String, String)> {
     use crate::commands::build_hyperv;
     use crate::commands::setup::{SetupInputs, windows_plan};
     use crate::host::facts::{FEATURE_HYPERV, WINDOWS_QEMU_DIRS};
-    use crate::provider::hyperv;
+    use crate::provider::hyperv::{self, screen, scripts};
     use crate::store::Store;
 
     let mut scripts = Vec::new();
@@ -37,7 +37,7 @@ fn all_scripts() -> Vec<(String, String)> {
     let name = "sunlit-e2e-windows";
     scripts.push((
         "hyperv: create".to_owned(),
-        hyperv::create_script(
+        scripts::create_script(
             name,
             r"C:\vm\golden.vhdx",
             r"C:\vm\overlay.vhdx",
@@ -45,10 +45,10 @@ fn all_scripts() -> Vec<(String, String)> {
             crate::provider::resources_for(crate::provider::target::Image::Windows),
         ),
     ));
-    scripts.push(("hyperv: state".to_owned(), hyperv::state_script(name)));
-    scripts.push(("hyperv: id".to_owned(), hyperv::id_script(name)));
-    scripts.push(("hyperv: address".to_owned(), hyperv::address_script(name)));
-    scripts.push(("hyperv: destroy".to_owned(), hyperv::destroy_script(name)));
+    scripts.push(("hyperv: state".to_owned(), scripts::state_script(name)));
+    scripts.push(("hyperv: id".to_owned(), scripts::id_script(name)));
+    scripts.push(("hyperv: address".to_owned(), scripts::address_script(name)));
+    scripts.push(("hyperv: destroy".to_owned(), scripts::destroy_script(name)));
 
     // A couple of one-liners the providers build inline.
     scripts.push((
@@ -71,9 +71,9 @@ fn all_scripts() -> Vec<(String, String)> {
     ));
     scripts.push((
         "hyperv: video".to_owned(),
-        hyperv::video_script(name, (2560, 1440)),
+        screen::video_script(name, (2560, 1440)),
     ));
-    scripts.push(("hyperv: work area".to_owned(), hyperv::work_area_script()));
+    scripts.push(("hyperv: work area".to_owned(), screen::work_area_script()));
     scripts.push(("build: probe".to_owned(), build_hyperv::probe_script(name)));
     scripts.push((
         "build: remove".to_owned(),
@@ -216,13 +216,16 @@ fn generated_linux_scripts() -> Vec<(String, String)> {
     vec![
         (
             "dist: build".to_owned(),
-            crate::commands::dist::build_job(crate::provider::target::Target::Linux, &pinned),
+            crate::commands::dist::build_job::build_job(
+                crate::provider::target::Target::Linux,
+                &pinned,
+            ),
         ),
         (
             "dist: verify the bundle".to_owned(),
-            crate::commands::dist::verify_job(
+            crate::commands::dist::verify::verify_job(
                 crate::provider::target::Target::Linux,
-                &crate::commands::dist::Verification::Bundle {
+                &crate::commands::dist::verify::Verification::Bundle {
                     exe: "/var/lib/sunlit-e2e/sunlit-earth-0.1.0-linux/sunlit-earth",
                     empty: "/var/lib/sunlit-e2e/empty-textures",
                 },
@@ -230,9 +233,9 @@ fn generated_linux_scripts() -> Vec<(String, String)> {
         ),
         (
             "dist: verify the loose binary".to_owned(),
-            crate::commands::dist::verify_job(
+            crate::commands::dist::verify::verify_job(
                 crate::provider::target::Target::Linux,
-                &crate::commands::dist::Verification::Loose {
+                &crate::commands::dist::verify::Verification::Loose {
                     exe: "/var/lib/sunlit-e2e/bin/sunlit-earth",
                 },
             ),

@@ -124,7 +124,7 @@ fn every_url_is_a_release_download_of_an_asset_the_bundle_names() {
         for arch in [Arch::X86_64, Arch::Aarch64] {
             assert_eq!(
                 expand(&cask_urls[0], version, arch),
-                release_url(version, &bundle::app_archive_name(version, arch))
+                release_url(version, &layout::app_archive_name(version, arch))
             );
         }
 
@@ -148,7 +148,7 @@ fn the_casks_app_is_the_bundle_directory_joined_with_the_app() {
             expand(app, VERSION, arch),
             format!(
                 "{}/Sunlit Earth.app",
-                bundle::app_bundle_name(VERSION, arch)
+                layout::app_bundle_name(VERSION, arch)
             )
         );
     }
@@ -169,11 +169,11 @@ fn the_scoop_manifest_keeps_the_field_order_and_extracts_the_bundle_directory() 
     assert_eq!(value["version"], PRERELEASE);
     assert_eq!(
         value["architecture"]["64bit"]["extract_dir"],
-        bundle::bundle_name(PRERELEASE, Platform::Windows, Arch::X86_64)
+        layout::bundle_name(PRERELEASE, Platform::Windows, Arch::X86_64)
     );
     assert_eq!(
         value["autoupdate"]["architecture"]["64bit"]["extract_dir"],
-        bundle::bundle_name("$version", Platform::Windows, Arch::X86_64)
+        layout::bundle_name("$version", Platform::Windows, Arch::X86_64)
     );
 
     let order = [
@@ -261,7 +261,7 @@ fn the_license_is_the_workspaces() {
 
 #[test]
 fn the_bundle_identifier_is_the_info_plists() {
-    let plist = std::fs::read_to_string(crate::store::repo_root().join(bundle::INFO_PLIST))
+    let plist = std::fs::read_to_string(crate::store::repo_root().join(layout::INFO_PLIST))
         .expect("the plist template");
     assert!(
         plist.contains(&format!("<string>{BUNDLE_ID}</string>")),

@@ -8,25 +8,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::provider::qemu::{BUILD_QMP_PORT, accelerator_for};
 use crate::provider::target::{HostOs, Image, Target};
 use crate::runner::{Cmd, Runner};
 use crate::store::hash;
 use crate::store::manifest::{ImageRecord, Manifest};
 use crate::store::{self, Store};
 use crate::util;
-
-/// The QEMU accelerator to ask Packer for.
-///
-/// WHPX on Windows is the same "Windows Hypervisor Platform" feature the doctor
-/// checks for, and it coexists with `Hyper-V` because it runs on top of it. A
-/// host with neither still builds, just slowly, which is better than refusing.
-pub fn accelerator_for(host: HostOs) -> &'static str {
-    match host {
-        HostOs::Windows => "whpx",
-        HostOs::Linux => "kvm",
-        HostOs::Other => "none",
-    }
-}
 
 /// What performs an install, which is not the same question as which hypervisor
 /// runs the finished guest.
@@ -369,11 +357,6 @@ fn resolve_iso_tool(
     };
     Ok((tool, at.parent().map(Path::to_path_buf)))
 }
-
-/// The QMP port the Windows template opens for the boot key, and the one this
-/// presses on. Not the 4444 a running guest uses, so a build and a guest cannot
-/// collide.
-pub const BUILD_QMP_PORT: u16 = 4445;
 
 /// What Packer names the disk it builds, which is the template's `vm_name`.
 pub const BUILT_DISK: &str = "golden.qcow2";
@@ -752,7 +735,7 @@ pub fn record(path: &Path) -> Result<(String, u64, String), String> {
     Ok((name, bytes, checksum))
 }
 
-/// Rename, falling back to copy when the two paths are on different volumes.
+/// Put a disk the build reported in its place, if the build left one.
 pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if !from.is_file() {
         return Err(format!(
@@ -760,15 +743,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
             from.display()
         ));
     }
-    let _ = std::fs::remove_file(to);
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(from, to)
-        .map(|_| ())
-        .map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
-    let _ = std::fs::remove_file(from);
-    Ok(())
+    util::move_file(from, to)
 }
 
 #[cfg(test)]

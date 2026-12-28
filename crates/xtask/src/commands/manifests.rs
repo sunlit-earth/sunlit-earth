@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
-use crate::commands::bundle::{self, APP_DIR, Arch, PACKAGE, Platform};
+use crate::commands::bundle::layout::{self, APP_DIR, PACKAGE};
+use crate::release::platform::{Arch, Platform};
 
 /// The repository whose releases the manifests download from.
 pub const REPOSITORY: &str = "https://github.com/sunlit-earth/sunlit-earth";
@@ -90,9 +91,9 @@ impl Asset {
     /// The asset's name on the release page.
     pub fn file_name(self, version: &str) -> String {
         match self {
-            Self::Windows => bundle::archive_name(version, Platform::Windows, Arch::X86_64),
-            Self::Linux(arch) => bundle::archive_name(version, Platform::Linux, arch),
-            Self::MacOsApp(arch) => bundle::app_archive_name(version, arch),
+            Self::Windows => layout::archive_name(version, Platform::Windows, Arch::X86_64),
+            Self::Linux(arch) => layout::archive_name(version, Platform::Linux, arch),
+            Self::MacOsApp(arch) => layout::app_archive_name(version, arch),
         }
     }
 }
@@ -225,8 +226,8 @@ fn arch_template(version: &str, name: impl Fn(&str, Arch) -> String) -> Result<S
 /// The cask for `Sunlit Earth.app`, macOS only.
 pub fn cask(release: &Release) -> Result<String, String> {
     let version = &release.version;
-    let archive = arch_template(version, bundle::app_archive_name)?;
-    let directory = arch_template(version, bundle::app_bundle_name)?;
+    let archive = arch_template(version, layout::app_archive_name)?;
+    let directory = arch_template(version, layout::app_bundle_name)?;
     let url = download_url(VERSION_TOKEN, &archive);
     let arm = release.sha256(Asset::MacOsApp(Arch::Aarch64));
     let intel = release.sha256(Asset::MacOsApp(Arch::X86_64));
@@ -371,7 +372,7 @@ struct ScoopAutoupdate {
 /// `formatjson` writes it.
 pub fn scoop(release: &Release) -> Result<String, String> {
     let version = &release.version;
-    let exe = bundle::exe_name(Platform::Windows).to_owned();
+    let exe = layout::exe_name(Platform::Windows).to_owned();
     let manifest = ScoopManifest {
         version,
         description: DESCRIPTION,
@@ -382,7 +383,7 @@ pub fn scoop(release: &Release) -> Result<String, String> {
             x64: ScoopArchitecture {
                 url: release.url(Asset::Windows),
                 hash: Some(release.sha256(Asset::Windows).to_owned()),
-                extract_dir: bundle::bundle_name(version, Platform::Windows, Arch::X86_64),
+                extract_dir: layout::bundle_name(version, Platform::Windows, Arch::X86_64),
             },
         },
         bin: exe.clone(),
@@ -396,7 +397,7 @@ pub fn scoop(release: &Release) -> Result<String, String> {
                         &Asset::Windows.file_name(SCOOP_VERSION_TOKEN),
                     ),
                     hash: None,
-                    extract_dir: bundle::bundle_name(
+                    extract_dir: layout::bundle_name(
                         SCOOP_VERSION_TOKEN,
                         Platform::Windows,
                         Arch::X86_64,

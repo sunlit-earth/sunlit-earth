@@ -15,7 +15,7 @@ use crate::host::facts::{
     FEATURE_HYPERV, FEATURE_WHPX, FeatureState, HostFacts, REQUIRED_TOOLS, WSL_DISTRO,
 };
 use crate::provider::firmware;
-use crate::provider::hyperv::SwitchDhcp;
+use crate::provider::hyperv::dhcp::SwitchDhcp;
 use crate::provider::target::{HostOs, Image, ProviderKind, Target, provider_for};
 use crate::runner::Runner;
 use crate::store::inventory::{ImageCondition, Inventory};

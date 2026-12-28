@@ -20,7 +20,7 @@ fn installed_at(dir: &str, version: &str) -> Registration {
 #[test]
 fn the_version_comes_out_of_the_archives_name() {
     for version in ["0.6.0", "0.6.0-beta.1"] {
-        let name = bundle::archive_name(version, Platform::Windows, Arch::X86_64);
+        let name = layout::archive_name(version, Platform::Windows, Arch::X86_64);
         assert_eq!(archive_version(&name), Some(version));
     }
     for other in [
@@ -63,7 +63,7 @@ fn the_script_names_what_the_command_looks_for() {
     assert!(places.key.contains(&format!("{{{guid}}}_is1")));
     assert_eq!(
         define(&script(), "AppExe"),
-        Some(bundle::exe_name(Platform::Windows))
+        Some(layout::exe_name(Platform::Windows))
     );
 }
 

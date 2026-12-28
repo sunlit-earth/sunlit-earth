@@ -93,13 +93,13 @@ fn the_boot_key_is_pressed_over_qmp_rather_than_typed_by_packer() {
         text.contains(r#"["-qmp", "tcp:127.0.0.1:${var.qmp_port}"#),
         "{text}"
     );
-    let port = crate::commands::build_image::BUILD_QMP_PORT.to_string();
+    let port = super::BUILD_QMP_PORT.to_string();
     assert!(
         text.contains(&format!("default = \"{port}\"")),
         "the template's qmp_port default is not {port}"
     );
     assert_ne!(
-        crate::commands::build_image::BUILD_QMP_PORT,
+        super::BUILD_QMP_PORT,
         super::QMP_PORT,
         "a build and a running guest would fight over the monitor"
     );

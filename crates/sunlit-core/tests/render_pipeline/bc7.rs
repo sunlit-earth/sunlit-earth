@@ -19,9 +19,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use sunlit_core::assets::texture_loader::downsample_2x;
 
-mod support;
-
-use support::{MEAN_TOLERANCE, OUTLIER_FRACTION, OUTLIER_THRESHOLD, compare};
+use crate::support::{MEAN_TOLERANCE, OUTLIER_FRACTION, OUTLIER_THRESHOLD, compare};
 
 const FIXTURE_SIZE: u32 = 256;
 

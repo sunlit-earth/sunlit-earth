@@ -4,11 +4,11 @@
 //! on the GPU via a compute shader, so these tests can never drift out of
 //! sync with the production shader code.
 
-mod common;
-
 use std::sync::{LazyLock, Mutex, PoisonError, mpsc};
 
 use wgpu::util::DeviceExt;
+
+use crate::common;
 
 // ---------------------------------------------------------------------------
 // Rust-side structs matching the WGSL storage buffer layout.
@@ -100,7 +100,7 @@ fn create_blend_context(force_software: bool) -> BlendGpuContext {
 
     let wgsl_source = format!(
         "{}\n{}",
-        include_str!("../shaders/blend.wgsl"),
+        include_str!("../../shaders/blend.wgsl"),
         COMPUTE_HARNESS,
     );
     let shader = ctx

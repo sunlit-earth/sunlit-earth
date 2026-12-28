@@ -235,6 +235,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 23. **`desktop::probe` asks `user_state` for the data folder itself** (C4) rather than being handed the wallpaper directory. `user_state` goes to the same crate in P, so nothing is gained by passing it in. Asking no longer creates the directory.
 24. **C4 changed calls in `engine/mod.rs`, `engine/publish.rs`, `tests/engine/harness.rs` and the app** from `layout::` to `framing::`, since `display` cannot re-export from `scene`.
 25. **The memory line after a publish is logged for every sink** (C4), the ones in tests included, because it moved from the system's sink to the engine.
+26. **The READMEs of the crates are kept current.** The maintainer clarified that the rule about permission is for the root `README.md`, and CLAUDE.md says so now.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -260,4 +261,4 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 
 ## Open items
 
-- `crates/sunlit-core/README.md` and `crates/sunlit-app/README.md` still show `cargo test -p`. README files are edited only with the maintainer's permission.
+None yet.

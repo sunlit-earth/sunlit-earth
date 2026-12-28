@@ -1,12 +1,11 @@
-//! Wallpaper export: where the file goes, how it is encoded, and on Windows the
-//! monitor query and `SystemParametersInfoW` that make it the desktop.
+//! Setting the desktop wallpaper: what a publish is made of, where its files
+//! go, and the setter that makes them the desktop.
 //!
-//! The first two halves are the same everywhere, which is why this module is no
-//! longer Windows-only: every platform with a setter writes the same PNG into
-//! the same directory under its own data directory, and only the act of handing
-//! it to the desktop differs. The Linux side of that act is a table of per-desktop
-//! commands in [`crate::desktop`], because there is no system call to make
-//! there; the Win32 half is here, behind a `cfg`, because it is one.
+//! [`sink`] has the job a publish hands over and the trait it goes through. The
+//! files are the same on every system: PNGs in a directory per publish, under
+//! the app's data directory, which are kept for as long as a screen may show
+//! them. Handing them to the desktop is one file per system: Win32 and COM,
+//! `NSWorkspace`, and on Linux the commands [`crate::desktop`] has a table of.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,6 +18,7 @@ use tracing::{debug, warn};
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod sink;
 #[cfg(windows)]
 mod windows;
 
@@ -27,7 +27,7 @@ pub(crate) use linux::{check_supported, set_wallpaper_job};
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{check_supported, set_wallpaper_job};
 #[cfg(windows)]
-pub(crate) use windows::{ensure_dpi_awareness, enumerate_monitors, set_wallpaper_job};
+pub(crate) use windows::set_wallpaper_job;
 
 /// How many of the newest generations stay whatever the screens show, the one
 /// just published included.
@@ -433,11 +433,11 @@ impl Publication {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) fn write_job(
         &mut self,
-        job: &crate::engine::wallpaper_sink::WallpaperJob,
+        job: &crate::wallpaper::sink::WallpaperJob,
     ) -> Result<WrittenImages, String> {
         use std::sync::Arc;
 
-        use crate::engine::wallpaper_sink::Frame;
+        use crate::wallpaper::sink::Frame;
 
         let mut written: Vec<(Arc<Frame>, PathBuf)> = Vec::new();
         let mut paths: Vec<Option<PathBuf>> = Vec::with_capacity(job.monitors.len());

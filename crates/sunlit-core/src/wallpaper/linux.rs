@@ -1,10 +1,9 @@
 //! The Linux half of the wallpaper path: cut and write the files one desktop
 //! reach calls for, then run that desktop's own setter over them.
 //!
-//! Here rather than beside the sink so that both platforms delegate the same
-//! way. The commands themselves are a table in [`crate::desktop`], because
-//! there is no system call to make on Linux; what this module owns is the files
-//! and the running.
+//! The commands themselves are a table in [`crate::desktop`], because there is
+//! no system call to make on Linux; what this module owns is the files and the
+//! running.
 
 mod portal;
 mod root_pixmap;
@@ -13,7 +12,7 @@ mod swaybg;
 #[cfg(target_os = "linux")]
 use crate::display::layout::DisplayMode;
 #[cfg(target_os = "linux")]
-use crate::engine::wallpaper_sink::WallpaperJob;
+use crate::wallpaper::sink::WallpaperJob;
 
 /// The images of one publish in the order a person sees the screens, left to
 /// right and then top to bottom.
@@ -272,7 +271,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "linux")]
-    use crate::engine::wallpaper_sink::{SystemWallpaper, WallpaperSink};
+    use crate::wallpaper::sink::{SystemWallpaper, WallpaperSink};
 
     use super::*;
 

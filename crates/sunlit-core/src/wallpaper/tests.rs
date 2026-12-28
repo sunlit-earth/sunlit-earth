@@ -117,7 +117,7 @@ fn screens_showing_the_same_picture_are_written_once_and_keep_their_places() {
 
     use crate::display::Monitor;
     use crate::display::layout::DisplayMode;
-    use crate::engine::wallpaper_sink::{Frame, JobImages, WallpaperJob};
+    use crate::wallpaper::sink::{Frame, JobImages, WallpaperJob};
 
     let _scratch = Scratch::new("write_job");
     let screen = |id: &str, x: i32| Monitor {

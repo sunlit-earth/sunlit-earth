@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use slint::Model;
 
 use sunlit_core::display::Monitor;
-use sunlit_core::display::layout::{self, DisplayMode, Framing, bounds_of};
+use sunlit_core::display::layout::{self, DisplayMode, bounds_of};
+use sunlit_core::scene::framing::{self, Framing};
 
 use crate::{MainWindow, MonitorTile};
 
@@ -299,7 +300,7 @@ pub fn report(
     if mode == DisplayMode::AcrossScreens
         && let Some(bounds) = bounds_of(monitors)
     {
-        let derived = layout::canvas_framing(settings, monitors[anchor.index].rect(), bounds);
+        let derived = framing::canvas_framing(settings, monitors[anchor.index].rect(), bounds);
         let _ = writeln!(
             out,
             "canvas: {}x{} at ({}, {})",
@@ -324,7 +325,7 @@ pub fn report(
             screens.join(", ")
         );
         if mode != DisplayMode::AcrossScreens {
-            let derived = layout::screen_framing(settings, group.width, group.height);
+            let derived = framing::screen_framing(settings, group.width, group.height);
             let _ = writeln!(out, "    {}", lens_line(&derived));
         }
     }
@@ -332,7 +333,7 @@ pub fn report(
 }
 
 /// One output's derived lenses, in the units the renderer takes them in.
-fn lens_line(derived: &layout::OutputFraming) -> String {
+fn lens_line(derived: &framing::OutputFraming) -> String {
     let clamped = match (derived.camera_clamped, derived.sky_clamped) {
         (false, false) => "",
         (true, false) => "  the globe's lens is as wide as it goes",

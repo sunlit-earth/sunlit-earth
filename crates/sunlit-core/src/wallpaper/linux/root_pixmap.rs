@@ -5,7 +5,7 @@
 //! rectangle, which is every display mode at once: the view across screens is
 //! the canvas placed where it spans. No PNG is written, since nothing reads one.
 
-use crate::engine::wallpaper_sink::{Frame, JobImages, WallpaperJob};
+use crate::wallpaper::sink::{Frame, JobImages, WallpaperJob};
 
 /// How the X server wants a pixel laid out in an image it is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,7 +158,7 @@ mod live {
     use x11rb::wrapper::ConnectionExt as _;
 
     use super::{PixelFormat, compose, pieces};
-    use crate::engine::wallpaper_sink::WallpaperJob;
+    use crate::wallpaper::sink::WallpaperJob;
 
     const ROOT_ATOMS: [&str; 2] = ["_XROOTPMAP_ID", "ESETROOT_PMAP_ID"];
 
@@ -425,7 +425,7 @@ mod tests {
     fn a_monitor_left_alone_keeps_the_background() {
         use crate::display::Monitor;
         use crate::display::layout::DisplayMode;
-        use crate::engine::wallpaper_sink::{JobImages, WallpaperJob};
+        use crate::wallpaper::sink::{JobImages, WallpaperJob};
         use std::sync::Arc;
 
         let monitor = |id: &str, x: i32| Monitor {

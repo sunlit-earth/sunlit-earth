@@ -299,7 +299,7 @@ fn the_old_default_sky_becomes_the_new_default_exactly() {
 /// migrated settings frame into the lenses and the pan the old ones drew.
 #[test]
 fn a_migrated_file_draws_the_same_wallpaper_on_a_16_9_screen() {
-    use crate::display::layout::{Framing, screen_framing};
+    use crate::scene::framing::{Framing, screen_framing};
 
     for (sky_fov, offset_x, offset_y) in [
         (60.0, 0.0, 0.0),

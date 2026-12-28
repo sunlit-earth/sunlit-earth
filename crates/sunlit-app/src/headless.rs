@@ -60,7 +60,7 @@ pub(crate) fn run_displays(
         }
     };
     let params = SceneParams::from_config(config);
-    let settings = sunlit_core::display::layout::Framing::from(&params);
+    let settings = sunlit_core::scene::framing::Framing::from(&params);
     print!(
         "{}",
         displays::report(

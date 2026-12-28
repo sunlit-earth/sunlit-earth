@@ -275,7 +275,7 @@ fn frame_at(saved: Rect) -> Frame {
 
 #[cfg(windows)]
 fn fit_to_this_desk(saved: Rect) -> Option<Rect> {
-    crate::wallpaper::ensure_dpi_awareness();
+    crate::display::ensure_dpi_awareness();
     let screens = screens()?;
     fit(saved, frame_at(saved), &screens)
 }

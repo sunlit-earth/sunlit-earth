@@ -28,7 +28,7 @@ use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL, ns_string};
 use tracing::{debug, info, warn};
 
 use super::Painted as Reached;
-use crate::engine::wallpaper_sink::WallpaperJob;
+use crate::wallpaper::sink::WallpaperJob;
 
 /// How long the engine thread waits for the main thread to take the wallpaper.
 ///

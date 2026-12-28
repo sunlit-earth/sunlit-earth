@@ -175,10 +175,10 @@ pub struct PassSetup {
     pub sampler: wgpu::Sampler,
     /// What the cubes and the tiles are read through.
     pub surface_sampler: wgpu::Sampler,
-    pub bind_group_layout: wgpu::BindGroupLayout,
+    bind_group_layout: wgpu::BindGroupLayout,
     pub placeholders: Placeholders,
-    pub pipeline_layout: wgpu::PipelineLayout,
-    pub shader: wgpu::ShaderModule,
+    pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
     pub pipelines: Pipelines,
 }
 

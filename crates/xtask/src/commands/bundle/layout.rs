@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::commands::{bake_icon, bake_licenses};
-use crate::guest::artifacts;
+use crate::guest::textures;
 use crate::release::platform::{Arch, Package, Platform};
 
 /// The package the bundle is named after, which is also the binary's stem.
@@ -233,7 +233,7 @@ pub fn app_layout(sources: &Sources, version: &str) -> Result<Vec<Item>, String>
             false,
         ),
     ];
-    for name in artifacts::bundle_texture_files() {
+    for name in textures::bundle_texture_files() {
         items.push(Item::file(
             format!("{resources}/textures/{name}"),
             sources.textures.join(&name),
@@ -305,7 +305,7 @@ pub fn layout(platform: Platform, sources: &Sources) -> Vec<Item> {
     )];
     items.push(readme(platform, sources));
 
-    for name in artifacts::bundle_texture_files() {
+    for name in textures::bundle_texture_files() {
         items.push(Item::file(
             format!("textures/{name}"),
             sources.textures.join(&name),

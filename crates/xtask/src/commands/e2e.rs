@@ -9,6 +9,7 @@ use std::time::Duration;
 use clap::ValueEnum;
 
 use crate::guest::artifacts::{self, GuestPaths};
+use crate::guest::build;
 use crate::guest::handover::WINDOWS_SLINT_BACKEND;
 use crate::guest::job;
 use crate::provider;
@@ -241,7 +242,7 @@ fn run_in_guest(
     // running with nothing to run in it. On a host whose builder is a guest of
     // its own this is also the only order that works, because only one guest
     // runs at a time.
-    let built = artifacts::build(runner, &store, target, allow_expired)?;
+    let built = build::build(runner, &store, target, allow_expired)?;
 
     let mut session = session::boot(
         runner,

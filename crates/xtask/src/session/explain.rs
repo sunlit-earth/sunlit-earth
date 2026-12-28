@@ -77,7 +77,7 @@ impl Staging {
     /// could not: pointing a Linux host at `vm up windows` for the binaries is
     /// pointing it at a command that will not produce them either.
     pub fn skipped_for(store: &Store, host: HostOs, target: Target) -> Self {
-        match crate::guest::artifacts::usable_builder(store, host, target, false) {
+        match crate::guest::build::usable_builder(store, host, target, false) {
             Ok(_) => Self::Skipped,
             Err(_) => Self::Impossible,
         }

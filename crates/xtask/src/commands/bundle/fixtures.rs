@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::commands::{bake_icon, bake_licenses};
-use crate::guest::artifacts;
+use crate::guest::textures;
 use crate::release::platform::Platform;
 use crate::test_support::Scratch;
 
@@ -54,7 +54,7 @@ pub fn fabricate(dir: &Path) -> PathBuf {
         &format!("{}/{}", bake_icon::BAKED_DIR, bake_icon::ICNS_FILE),
         b"icns",
     );
-    for name in artifacts::bundle_texture_files() {
+    for name in textures::bundle_texture_files() {
         // Deliberately compressible bytes, so a writer that deflated a JXL
         // rather than storing it would be visible in the size.
         write(&format!("textures/{name}"), &vec![b'j'; 4096]);

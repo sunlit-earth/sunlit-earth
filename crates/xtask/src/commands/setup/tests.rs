@@ -236,13 +236,13 @@ fn the_wsl_provisioning_script_installs_the_documented_dependencies() {
 fn provisioning_installs_the_toolchain_for_the_account_that_builds() {
     // Three places have to agree on which WSL account matters: this one
     // installs the toolchain, `wsl_ready` probes for it, and
-    // `artifacts::wsl_build_command` uses it. Only apt needs root.
+    // `build::wsl_build_command` uses it. Only apt needs root.
     let script = wsl_provision_script();
     assert!(script.contains("getent passwd 1000"), "{script}");
     assert!(script.contains("su - \"$build_user\""), "{script}");
     assert!(script.contains("rustup.rs"), "{script}");
     // The build command names no user, so it runs as the default one.
-    let build = crate::guest::artifacts::wsl_build_command(WSL_DISTRO, "/mnt/c/x");
+    let build = crate::guest::build::wsl_build_command(WSL_DISTRO, "/mnt/c/x");
     assert!(
         !build.args.iter().any(|a| a == "--user"),
         "{:?}",

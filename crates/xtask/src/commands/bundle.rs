@@ -27,7 +27,7 @@ pub mod layout;
 
 use std::path::{Path, PathBuf};
 
-use crate::guest::artifacts;
+use crate::guest::textures;
 use crate::guest::toolchain;
 use crate::release::platform::{Arch, Package, Platform};
 use crate::release::record::{
@@ -170,7 +170,7 @@ pub fn run(runner: &dyn Runner, options: &Options) -> Result<u8, String> {
     println!("binary: {platform} {arch}");
     // Not the skip `dist` falls back to: that run has a loose binary to publish
     // instead, and this command has nothing else to produce.
-    let textures = artifacts::textures_present(&repo).map_err(|why| {
+    let textures = textures::textures_present(&repo).map_err(|why| {
         format!(
             "{why}\nwithout its textures a bundle would render the procedural grid \
              under a name that promises a release."

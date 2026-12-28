@@ -82,7 +82,7 @@ fn every_bundle_carries_the_textures_the_licence_and_the_third_party_notices() {
         let items = layout(platform, &sources(&repo, &exe, &textures));
         let paths: Vec<&str> = items.iter().map(|i| i.path.as_str()).collect();
         assert!(paths.contains(&exe_name(platform)), "{platform}: {paths:?}");
-        for name in artifacts::bundle_texture_files() {
+        for name in textures::bundle_texture_files() {
             assert!(
                 paths.contains(&format!("textures/{name}").as_str()),
                 "{platform}: {paths:?}"
@@ -231,7 +231,7 @@ fn the_app_bundle_puts_each_file_where_macos_looks_for_it() {
         paths.contains(&"Contents/Resources/sunlit-earth.icns"),
         "{paths:?}"
     );
-    for name in artifacts::bundle_texture_files() {
+    for name in textures::bundle_texture_files() {
         assert!(
             paths.contains(&format!("Contents/Resources/textures/{name}").as_str()),
             "{paths:?}"

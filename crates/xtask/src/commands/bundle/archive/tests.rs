@@ -4,7 +4,7 @@ use crate::commands::bundle::layout::{
     APP_DIR, LICENSE, README, app_layout, app_package_layout, archive_name, bundle_name, exe_name,
     layout, readme_source,
 };
-use crate::guest::artifacts;
+use crate::guest::textures;
 use crate::release::platform::{Arch, Platform};
 
 /// Decision 31's read-back, over a fabricated tree: what the archive holds
@@ -115,7 +115,7 @@ fn a_bundle_one_cube_face_short_is_refused_at_the_source_and_at_the_archive() {
     let textures = repo.join("textures");
     let face = "day/200407/py.jxl";
     assert!(
-        artifacts::cube_texture_files()
+        textures::cube_texture_files()
             .iter()
             .any(|name| name == face)
     );

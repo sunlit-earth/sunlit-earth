@@ -177,13 +177,13 @@ pub fn up(
     // image has every reason to boot it. `e2e` refuses that case instead,
     // because a suite with nothing to run is not a run.
     let built = if stages_binaries(image) {
-        match crate::guest::artifacts::usable_builder(
+        match crate::guest::build::usable_builder(
             &store,
             HostOs::current(),
             image.target(),
             allow_expired,
         ) {
-            Ok(_) => Some(crate::guest::artifacts::build(
+            Ok(_) => Some(crate::guest::build::build(
                 runner,
                 &store,
                 image.target(),

@@ -30,12 +30,12 @@ use std::time::Instant;
 
 use crate::commands::bundle::layout::{self, Bundled, Format};
 use crate::commands::bundle::{self, archive};
-use crate::guest::artifacts;
 use crate::guest::builder::{
     BUILD_TIMEOUT, GUEST_TARGET_DIR, TOOLCHAIN_MARKER, archive_path, guest_archive,
     missing_toolchain, toolchain_probe,
 };
 use crate::guest::job::{self, OutputTail};
+use crate::guest::textures;
 use crate::guest::toolchain::Toolchain;
 use crate::provider;
 use crate::provider::target::{Image, Target};
@@ -374,7 +374,7 @@ fn assemble_bundle(
     scratch: &Path,
     info: &mut BuildInfo,
 ) -> Result<Option<Bundled>, String> {
-    let textures = match artifacts::textures_present(repo) {
+    let textures = match textures::textures_present(repo) {
         Ok(dir) => dir,
         Err(why) => {
             println!("  no bundle: {why}");

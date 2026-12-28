@@ -2,6 +2,11 @@
 //!
 //! Tests the production `sphere.wgsl` and `blend.wgsl` shaders end-to-end,
 //! rendering to a small offscreen texture and asserting behavioral invariants.
+//! Beside them the blend function of the shading alone, and the adapter's BC7
+//! sampling.
+//!
+//! Every case takes its turn first and holds it to the end, through the
+//! accessor of the context it uses (`common::take_turn`).
 
 #[path = "../support/mod.rs"]
 mod support;
@@ -20,5 +25,4 @@ mod shading;
 mod shared_rules;
 mod shells;
 mod tiles;
-mod uniforms;
 mod water;

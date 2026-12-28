@@ -58,7 +58,11 @@ fn surface_frame(
     render_cube_frame(
         ctx,
         uniforms,
-        [&surface, &night, mask.as_ref().unwrap_or(&ctx.dummy_cube)],
+        [
+            &surface,
+            &night,
+            mask.as_ref().unwrap_or(&ctx.setup.placeholders.cube),
+        ],
         size,
         size,
     )
@@ -177,9 +181,9 @@ fn open_water_takes_the_chosen_color_in_day_and_night_mode() {
         let group = bind_group_with(
             &ctx,
             &flat,
-            &ctx.surface_sampler,
+            &ctx.setup.surface_sampler,
             [&elsewhere, &elsewhere, &water],
-            [&ctx.dummy_tiles[0], &ocean_pages],
+            [&ctx.setup.placeholders.tiles[0], &ocean_pages],
         );
         let cells = render_with(&ctx, &uniforms, &group, size, size);
         assert_all_close(

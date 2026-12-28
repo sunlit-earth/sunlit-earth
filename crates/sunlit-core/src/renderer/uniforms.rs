@@ -1,8 +1,7 @@
 //! The CPU side of the shader's uniform block.
 //!
-//! Public so `tests/render_pipeline.rs` can read this struct's field offsets
-//! back out of the shader that consumes them. A copy of it in the test would
-//! only prove the copy right.
+//! Public so that the cases of `tests/render_pipeline/` hand the shader the
+//! block the renderer does.
 
 /// Declares the uniform block once, as the pairing it is: a Rust type and the
 /// WGSL type `shaders/sphere.wgsl` has to declare in the same position.
@@ -212,105 +211,86 @@ const _: () = assert!(std::mem::size_of::<Uniforms>() == 704);
 
 #[cfg(test)]
 mod tests {
+    use naga::{ScalarKind, TypeInner};
+
     use super::{UNIFORM_FIELDS, Uniforms};
+    use crate::renderer::shader_source;
 
-    const SPHERE_WGSL: &str = include_str!("../../shaders/sphere.wgsl");
-
-    /// Size and alignment of a WGSL type in the uniform address space.
-    fn layout_of(wgsl_type: &str) -> (usize, usize) {
-        match wgsl_type {
-            "f32" | "u32" => (4, 4),
-            "vec2" => (8, 8),
-            "vec3" => (12, 16),
-            "vec4" => (16, 16),
-            "mat3x3" => (48, 16),
-            "mat4x4" => (64, 16),
-            other => panic!("no uniform layout rule for {other}"),
+    /// The WGSL type of a field, spelled as `uniform_block!` spells it.
+    fn spelling_of(inner: &TypeInner) -> String {
+        match *inner {
+            TypeInner::Scalar(scalar) if scalar.kind == ScalarKind::Float => "f32".to_owned(),
+            TypeInner::Scalar(scalar) if scalar.kind == ScalarKind::Uint => "u32".to_owned(),
+            TypeInner::Vector { size, .. } => format!("vec{}", size as u8),
+            TypeInner::Matrix { columns, rows, .. } => {
+                format!("mat{}x{}", columns as u8, rows as u8)
+            }
+            ref other => panic!("no spelling for {other:?}"),
         }
     }
 
-    /// What a field of that type is spelled in the shader.
-    fn spelling_of(wgsl_type: &str) -> String {
-        match wgsl_type {
-            "f32" | "u32" => wgsl_type.to_owned(),
-            other => format!("{other}<f32>"),
-        }
-    }
-
-    /// The shader's own `Uniforms` block: one entry per field, in declaration
-    /// order, with the offset its trailing comment claims.
-    fn shader_fields() -> Vec<(String, String, Option<usize>)> {
-        let body = SPHERE_WGSL
-            .split_once("struct Uniforms {")
-            .expect("sphere.wgsl declares a Uniforms struct")
-            .1
-            .split_once("};")
-            .expect("the Uniforms struct is closed")
-            .0;
-        body.lines()
-            .filter_map(|line| {
-                let (code, comment) = match line.split_once("//") {
-                    Some((code, comment)) => (code, Some(comment)),
-                    None => (line, None),
-                };
-                let (name, ty) = code.trim().trim_end_matches(',').split_once(':')?;
-                let claimed = comment
-                    .and_then(|c| c.split_once("offset "))
-                    .and_then(|(_, rest)| rest.split_whitespace().next()?.parse().ok());
-                Some((name.trim().to_owned(), ty.trim().to_owned(), claimed))
+    /// The shader's own `Uniforms` block as naga lays it out: every field's
+    /// name, type and offset in declaration order, and the size of the block.
+    fn shader_block() -> (Vec<(String, String, usize)>, usize) {
+        let module = naga::front::wgsl::parse_str(&shader_source())
+            .unwrap_or_else(|e| panic!("the shader parses: {e}"));
+        let (members, span) = module
+            .types
+            .iter()
+            .find_map(|(_, ty)| match &ty.inner {
+                TypeInner::Struct { members, span } if ty.name.as_deref() == Some("Uniforms") => {
+                    Some((members, *span))
+                }
+                _ => None,
             })
-            .collect()
+            .expect("the shader declares a Uniforms struct");
+        let fields = members
+            .iter()
+            .map(|member| {
+                (
+                    member.name.clone().expect("a named field"),
+                    spelling_of(&module.types[member.ty].inner),
+                    member.offset as usize,
+                )
+            })
+            .collect();
+        (fields, span as usize)
     }
 
-    /// The one check that a field appended into the trailing padding cannot
-    /// pass: every offset can be unchanged and both structs the same size while
-    /// one side calls a field padding and the other reads it.
+    /// Names as well as offsets, because a field appended into the trailing
+    /// padding can leave every offset and both sizes unchanged while one side
+    /// calls it padding and the other reads it.
     #[test]
-    fn the_shader_declares_the_same_fields_in_the_same_order() {
-        let shader = shader_fields();
-        assert_eq!(
-            shader.len(),
-            UNIFORM_FIELDS.len(),
-            "the shader declares {} fields and the Rust block {}",
-            shader.len(),
-            UNIFORM_FIELDS.len()
-        );
-        for (index, ((declared, declared_type, _), (name, wgsl_type, _))) in
+    fn the_shader_and_the_rust_block_agree_field_for_field() {
+        let (shader, size) = shader_block();
+        for (index, (declared, (name, wgsl_type, offset))) in
             shader.iter().zip(UNIFORM_FIELDS).enumerate()
         {
             assert_eq!(
-                (declared.as_str(), declared_type.as_str()),
-                (*name, spelling_of(wgsl_type).as_str()),
+                (declared.0.as_str(), declared.1.as_str(), declared.2),
+                (*name, *wgsl_type, *offset),
                 "field {index}: the shader and the Rust block disagree"
             );
         }
+        assert_eq!(shader.len(), UNIFORM_FIELDS.len());
+        assert_eq!(size, size_of::<Uniforms>());
     }
 
     #[test]
-    fn every_field_sits_where_both_sides_put_it() {
-        let claimed: Vec<_> = shader_fields()
-            .into_iter()
-            .map(|(_, _, offset)| offset)
-            .collect();
-        let mut expected = 0usize;
-        for ((name, wgsl_type, rust_offset), claimed) in UNIFORM_FIELDS.iter().zip(claimed) {
-            let (size, align) = layout_of(wgsl_type);
-            expected = expected.div_ceil(align) * align;
-            assert_eq!(
-                *rust_offset, expected,
-                "{name} sits at a different offset in Rust than in the shader"
-            );
-            assert_eq!(
-                claimed,
-                Some(expected),
-                "sphere.wgsl must put {name} at that offset and say so in its comment"
-            );
-            expected += size;
+    fn every_offset_comment_in_the_shader_is_true() {
+        let source = shader_source();
+        let (_, block) = source
+            .split_once("struct Uniforms {")
+            .expect("the shader declares a Uniforms struct");
+        let mut lines = block.lines();
+        for (name, _, offset) in shader_block().0 {
+            let line = lines
+                .find(|line| line.trim_start().starts_with(&format!("{name}:")))
+                .unwrap_or_else(|| panic!("no line declares {name}"));
+            let claimed = line
+                .split_once("offset ")
+                .and_then(|(_, rest)| rest.split_whitespace().next()?.parse().ok());
+            assert_eq!(claimed, Some(offset), "the comment on {name}");
         }
-        assert_eq!(
-            size_of::<Uniforms>(),
-            expected.div_ceil(16) * 16,
-            "the block is not the size the shader's fields add up to"
-        );
     }
 }

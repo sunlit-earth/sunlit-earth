@@ -1,14 +1,15 @@
 //! The device every case shares, the bindings and targets they draw with, and
 //! the helpers that read a frame.
 
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::LazyLock;
 
 use wgpu::util::DeviceExt;
 
-use sunlit_core::geometry::sphere::{Vertex, generate_uv_sphere};
+use sunlit_core::geometry::sphere::generate_uv_sphere;
+use sunlit_core::renderer::PassSetup;
 use sunlit_core::renderer::uniforms::Uniforms;
 
-use crate::common;
+use crate::common::{self, Turn};
 
 /// Build a perspective MVP matrix looking at the origin from distance 3.5.
 fn test_mvp(width: u32, height: u32) -> [f32; 16] {
@@ -27,42 +28,24 @@ pub(crate) fn test_mvp_with_eye(width: u32, height: u32, eye: glam::Vec3) -> [f3
     (proj * view).to_cols_array()
 }
 
-/// The two shader files the renderer concatenates, with a probe appended.
+/// The renderer's shader with a probe appended.
 ///
 /// Every entry point a test compiles reads production's own declarations, so a
-/// field or a function it names is the one `sphere.wgsl` declares.
+/// field or a function it names is the one the renderer's shader declares.
 pub(crate) fn production_shaders(probe: &str) -> String {
-    format!(
-        "{}\n{}\n{probe}",
-        include_str!("../../shaders/blend.wgsl"),
-        include_str!("../../shaders/sphere.wgsl"),
-    )
+    format!("{}\n{probe}", sunlit_core::renderer::shader_source())
 }
 
 pub(crate) struct RenderContext {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
-    pub(crate) shader: wgpu::ShaderModule,
-    pub(crate) pipeline: wgpu::RenderPipeline,
-    pub(crate) bind_group_layout: wgpu::BindGroupLayout,
-    pub(crate) vertex_buffer: wgpu::Buffer,
-    pub(crate) index_buffer: wgpu::Buffer,
-    pub(crate) index_count: u32,
-    pub(crate) uniform_buffer: wgpu::Buffer,
-    pub(crate) sampler: wgpu::Sampler,
-    /// The renderer's own surface sampler, which the cube path reads through.
-    pub(crate) surface_sampler: wgpu::Sampler,
-    /// A 1x1 black cube for every cube place a case leaves empty.
-    pub(crate) dummy_cube: wgpu::TextureView,
-    /// A one-layer black tile array and a page table of one cell per face that
-    /// draws the floor, for every case that draws no tile.
-    pub(crate) dummy_tiles: [wgpu::TextureView; 2],
-    /// A 1x1 black texture at binding 3, which reads as no clear-sky
-    /// background.
-    pub(crate) dummy_background: wgpu::TextureView,
+    /// The renderer's own bindings, shader and pipelines.
+    pub(crate) setup: PassSetup,
+    vertex_buffer: wgpu::Buffer,
+    index_buffer: wgpu::Buffer,
+    index_count: u32,
 }
 
-#[allow(clippy::too_many_lines)]
 fn create_render_context() -> RenderContext {
     let ctx = common::create_gpu_context(false);
     let device = ctx.device;
@@ -82,219 +65,26 @@ fn create_render_context() -> RenderContext {
         usage: wgpu::BufferUsages::INDEX,
     });
 
-    let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("test_uniforms"),
-        size: std::mem::size_of::<Uniforms>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("test_sampler"),
-        address_mode_u: wgpu::AddressMode::Repeat,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Linear,
-        ..Default::default()
-    });
-
-    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("test_bind_group_layout"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            cube_entry(4),
-            cube_entry(5),
-            cube_entry(6),
-            wgpu::BindGroupLayoutEntry {
-                binding: 7,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 8,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-                count: None,
-            },
-        ],
-    });
-    let dummy_cube = create_solid_cube(&device, &queue, [[0, 0, 0, 255]; 6]);
-    let dummy_background = create_solid_texture(&device, &queue, [0, 0, 0, 255]);
-    let dummy_tiles = create_dummy_tiles(&device, &queue);
-    let surface_sampler = device.create_sampler(
-        &sunlit_core::renderer::surface_sampler_descriptor(ctx.cpu_adapter),
-    );
-
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("test_pipeline_layout"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("test_sphere_shader"),
-        source: wgpu::ShaderSource::Wgsl(production_shaders("").into()),
-    });
-
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("test_pipeline"),
-        layout: Some(&pipeline_layout),
-        vertex: wgpu::VertexState {
-            module: &shader,
-            entry_point: Some("vs_main"),
-            buffers: &[Some(Vertex::buffer_layout())],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &shader,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Less),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState {
-            count: 1,
-            mask: !0,
-            alpha_to_coverage_enabled: false,
-        },
-        multiview_mask: None,
-        cache: None,
-    });
-
     #[allow(clippy::cast_possible_truncation)]
     let index_count = mesh.indices.len() as u32;
 
     RenderContext {
+        setup: PassSetup::new(&device, &queue, ctx.cpu_adapter, 1),
         device,
         queue,
-        shader,
-        pipeline,
-        bind_group_layout,
         vertex_buffer,
         index_buffer,
         index_count,
-        uniform_buffer,
-        sampler,
-        surface_sampler,
-        dummy_cube,
-        dummy_tiles,
-        dummy_background,
     }
 }
 
-/// A one-layer black tile array and a page table of one floor cell per face.
-fn create_dummy_tiles(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView; 2] {
-    let texture = |label, format, layers, data: &[u8]| {
-        device
-            .create_texture_with_data(
-                queue,
-                &wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: 1,
-                        height: 1,
-                        depth_or_array_layers: layers,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                },
-                wgpu::util::TextureDataOrder::LayerMajor,
-                data,
-            )
-            .create_view(&wgpu::TextureViewDescriptor {
-                dimension: Some(wgpu::TextureViewDimension::D2Array),
-                ..Default::default()
-            })
-    };
-    [
-        texture(
-            "dummy_tile_array",
-            wgpu::TextureFormat::Rgba8Unorm,
-            1,
-            &[0, 0, 0, 255],
-        ),
-        texture(
-            "dummy_page_table",
-            wgpu::TextureFormat::R32Uint,
-            6,
-            &[0; 24],
-        ),
-    ]
+static RENDER_CTX: LazyLock<RenderContext> = LazyLock::new(create_render_context);
+
+pub(crate) fn render_ctx() -> Turn<RenderContext> {
+    common::take_turn(&RENDER_CTX)
 }
 
-static RENDER_CTX: LazyLock<Mutex<RenderContext>> =
-    LazyLock::new(|| Mutex::new(create_render_context()));
-
-pub(crate) fn render_ctx() -> MutexGuard<'static, RenderContext> {
-    RENDER_CTX.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Clear color: dark navy (matches production)
+/// Dark navy, which no case draws.
 pub(crate) const CLEAR_COLOR: wgpu::Color = wgpu::Color {
     r: 0.02,
     g: 0.02,
@@ -342,20 +132,6 @@ pub(crate) fn create_solid_texture(
         },
     );
     tex.create_view(&wgpu::TextureViewDescriptor::default())
-}
-
-/// A cube texture binding of the production layout.
-fn cube_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry {
-        binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
-        ty: wgpu::BindingType::Texture {
-            sample_type: wgpu::TextureSampleType::Float { filterable: true },
-            view_dimension: wgpu::TextureViewDimension::Cube,
-            multisampled: false,
-        },
-        count: None,
-    }
 }
 
 /// An RGBA8 cube `size` texels wide with one level, face `f` from
@@ -427,7 +203,7 @@ pub(crate) fn test_bind_group(
     sampler: &wgpu::Sampler,
     cubes: [&wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
-    let [tiles, pages] = &ctx.dummy_tiles;
+    let [tiles, pages] = &ctx.setup.placeholders.tiles;
     bind_group_with(ctx, flat, sampler, cubes, [tiles, pages])
 }
 
@@ -440,7 +216,13 @@ pub(crate) fn bind_group_with(
     cubes: [&wgpu::TextureView; 3],
     tiles: [&wgpu::TextureView; 2],
 ) -> wgpu::BindGroup {
-    bind_group_of(ctx, [flat, &ctx.dummy_background], sampler, cubes, tiles)
+    ctx.setup.bind_group(
+        &ctx.device,
+        [flat, &ctx.setup.placeholders.texture],
+        sampler,
+        cubes,
+        tiles,
+    )
 }
 
 /// The cloud draw's group: the map and its clear-sky background, the water
@@ -451,69 +233,15 @@ pub(crate) fn cloud_bind_group(
     background: &wgpu::TextureView,
     mask: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
-    let [tiles, pages] = &ctx.dummy_tiles;
-    let dummy = &ctx.dummy_cube;
-    bind_group_of(
-        ctx,
+    let [tiles, pages] = &ctx.setup.placeholders.tiles;
+    let dummy = &ctx.setup.placeholders.cube;
+    ctx.setup.bind_group(
+        &ctx.device,
         [map, background],
-        &ctx.sampler,
+        &ctx.setup.sampler,
         [dummy, dummy, mask],
         [tiles, pages],
     )
-}
-
-/// A bind group of the production layout: `flat` at bindings 1 and 3.
-fn bind_group_of(
-    ctx: &RenderContext,
-    flat: [&wgpu::TextureView; 2],
-    sampler: &wgpu::Sampler,
-    cubes: [&wgpu::TextureView; 3],
-    tiles: [&wgpu::TextureView; 2],
-) -> wgpu::BindGroup {
-    let view = wgpu::BindingResource::TextureView;
-    let [flat, background] = flat;
-    ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("test_bind_group"),
-        layout: &ctx.bind_group_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ctx.uniform_buffer.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: view(flat),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-            wgpu::BindGroupEntry {
-                binding: 3,
-                resource: view(background),
-            },
-            wgpu::BindGroupEntry {
-                binding: 4,
-                resource: view(cubes[0]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 5,
-                resource: view(cubes[1]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 6,
-                resource: view(cubes[2]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 7,
-                resource: view(tiles[0]),
-            },
-            wgpu::BindGroupEntry {
-                binding: 8,
-                resource: view(tiles[1]),
-            },
-        ],
-    })
 }
 
 /// Render a frame from a solid day color and a solid night color and return
@@ -553,7 +281,7 @@ pub(crate) fn render_cube_frame(
     height: u32,
 ) -> Vec<u8> {
     let flat = create_solid_texture(&ctx.device, &ctx.queue, [0, 0, 0, 255]);
-    let bind_group = test_bind_group(ctx, &flat, &ctx.surface_sampler, cubes);
+    let bind_group = test_bind_group(ctx, &flat, &ctx.setup.surface_sampler, cubes);
     render_with(ctx, uniforms, &bind_group, width, height)
 }
 
@@ -565,8 +293,32 @@ pub(crate) fn render_with(
     width: u32,
     height: u32,
 ) -> Vec<u8> {
-    ctx.queue
-        .write_buffer(&ctx.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
+    let globe = &ctx.setup.pipelines.sphere;
+    draw_mesh(
+        ctx,
+        globe,
+        uniforms,
+        bind_group,
+        CLEAR_COLOR,
+        (width, height),
+    )
+}
+
+/// Draw the sphere mesh through `pipeline` over a target cleared to `clear`,
+/// and return the RGBA8 pixel data.
+pub(crate) fn draw_mesh(
+    ctx: &RenderContext,
+    pipeline: &wgpu::RenderPipeline,
+    uniforms: &Uniforms,
+    bind_group: &wgpu::BindGroup,
+    clear: wgpu::Color,
+    (width, height): (u32, u32),
+) -> Vec<u8> {
+    ctx.queue.write_buffer(
+        &ctx.setup.uniform_buffer,
+        0,
+        bytemuck::cast_slice(&[*uniforms]),
+    );
 
     let render_texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("test_render_target"),
@@ -613,7 +365,7 @@ pub(crate) fn render_with(
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(CLEAR_COLOR),
+                    load: wgpu::LoadOp::Clear(clear),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -628,7 +380,7 @@ pub(crate) fn render_with(
             ..Default::default()
         });
 
-        pass.set_pipeline(&ctx.pipeline);
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, bind_group, &[]);
         pass.set_vertex_buffer(0, ctx.vertex_buffer.slice(..));
         pass.set_index_buffer(ctx.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -691,7 +443,6 @@ pub(crate) fn avg_luminance_region(
     clippy::cast_precision_loss,
     reason = "test viewport dimensions are small integers"
 )]
-#[expect(clippy::too_many_lines, reason = "one line per field of the block")]
 pub(crate) fn default_test_uniforms(size: u32) -> Uniforms {
     Uniforms {
         mvp: test_mvp(size, size),
@@ -700,9 +451,7 @@ pub(crate) fn default_test_uniforms(size: u32) -> Uniforms {
         flags: 0,
         diffuse_floor: 0.1,
         diffuse_ramp: 0.6,
-        _pad: 0.0,
         eye_pos: [0.0, 0.0, 3.5],
-        _pad2: 0.0,
         spec_shininess: 150.0,
         spec_intensity: 0.0,
         fresnel_mix: 0.0,
@@ -782,11 +531,8 @@ pub(crate) fn default_test_uniforms(size: u32) -> Uniforms {
         cloud_haze_pole: 0.0,
         cloud_haze_latitude: 60.0,
         cloud_haze_band: 20.0,
-        _pad11: 0.0,
         day_ocean_shift: [0.0; 3],
-        _pad12: 0.0,
         night_ocean_shift: [0.0; 3],
-        _pad13: 0.0,
         eclipse_moon: [0.0; 3],
         eclipse_moon_to_sun: 0.0,
         eclipse_axis: [0.0; 3],
@@ -801,6 +547,7 @@ pub(crate) fn default_test_uniforms(size: u32) -> Uniforms {
         eclipse_darkest: 0.0,
         eclipse_ring_radii: sunlit_core::scene::eclipse::limb_rings().radii,
         eclipse_ring_weights: sunlit_core::scene::eclipse::limb_rings().weights,
+        ..bytemuck::Zeroable::zeroed()
     }
 }
 

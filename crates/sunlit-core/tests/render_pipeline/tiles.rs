@@ -271,11 +271,11 @@ fn the_floor_and_the_two_tile_levels_meet_without_a_seam() {
     let tiles = create_tile_array(&ctx.device, &ctx.queue, &geometry, &texels);
     let pages = create_page_table(&ctx.device, &ctx.queue, &table);
     let flat = create_solid_texture(&ctx.device, &ctx.queue, [0, 0, 0, 255]);
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     let bind_group = bind_group_with(
         &ctx,
         &flat,
-        &ctx.surface_sampler,
+        &ctx.setup.surface_sampler,
         [&floor, dummy, dummy],
         [&tiles, &pages],
     );
@@ -347,13 +347,13 @@ fn the_night_drawn_alone_reads_the_night_half_of_the_page_table() {
     let pages = create_page_table(&ctx.device, &ctx.queue, &table);
     let floor = create_solid_cube(&ctx.device, &ctx.queue, [[200, 40, 40, 255]; 6]);
     let flat = create_solid_texture(&ctx.device, &ctx.queue, [0, 0, 0, 255]);
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     let bind_group = bind_group_with(
         &ctx,
         &flat,
-        &ctx.surface_sampler,
+        &ctx.setup.surface_sampler,
         [&floor, dummy, dummy],
-        [&ctx.dummy_tiles[0], &pages],
+        [&ctx.setup.placeholders.tiles[0], &pages],
     );
     let size = 64;
     let night_ocean = [5, 5, 15, 255];
@@ -487,7 +487,7 @@ fn a_minified_tile_is_read_at_the_level_of_detail_its_footprint_asks_for() {
     let tiles = create_tile_array(&ctx.device, &ctx.queue, &geometry, &texels);
     let pages = create_page_table(&ctx.device, &ctx.queue, &table);
     let flat = create_solid_texture(&ctx.device, &ctx.queue, [0, 0, 0, 255]);
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     let isotropic = ctx
         .device
         .create_sampler(&sunlit_core::renderer::surface_sampler_descriptor(true));
@@ -691,9 +691,9 @@ fn blend_mode_reads_each_half_of_the_page_table_for_its_own_surface() {
     let bind_group = bind_group_with(
         &ctx,
         &flat,
-        &ctx.surface_sampler,
-        [&day_floor, &night_floor, &ctx.dummy_cube],
-        [&ctx.dummy_tiles[0], &pages],
+        &ctx.setup.surface_sampler,
+        [&day_floor, &night_floor, &ctx.setup.placeholders.cube],
+        [&ctx.setup.placeholders.tiles[0], &pages],
     );
     let size = 64;
     let night_ocean = [20, 160, 20, 255];

@@ -33,28 +33,27 @@ fn day_side_brighter_than_night_side() {
     let white = [255, 255, 255, 255];
     let dark_gray = [30, 30, 30, 255];
 
+    // The Sun stands to the right, so the terminator runs down the middle of
+    // the frame, which the globe fills.
     let uniforms = Uniforms {
+        sun_dir: [1.0, 0.0, 0.0],
         terminator_width: 0.15,
         flags: 1, // diffuse enabled
         ..default_test_uniforms(size)
     };
 
     let pixels = render_frame(&ctx, &uniforms, white, dark_gray, size, size);
-
-    // The sphere faces the camera (along +Z). Sun is also along +Z.
-    // Center of the image should be brightly lit.
-    let center_lum = avg_luminance_region(
-        &pixels,
-        size,
-        size / 4,
-        size / 4,
-        3 * size / 4,
-        3 * size / 4,
-    );
+    let column = |x0, x1| avg_luminance_region(&pixels, size, x0, size / 4, x1, 3 * size / 4);
+    let night = column(0, size / 8);
+    let day = column(size - size / 8, size);
 
     assert!(
-        center_lum > 50.0,
-        "Center of day-lit sphere should be bright, got luminance {center_lum:.1}"
+        night > 20.0 && night < 40.0,
+        "the night side should show the night texture's 30, got {night:.1}"
+    );
+    assert!(
+        day > 2.0 * night,
+        "the day side is drawn at {day:.1} against {night:.1} on the night side"
     );
 }
 

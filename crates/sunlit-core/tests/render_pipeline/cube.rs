@@ -41,7 +41,7 @@ fn the_cube_path_shows_each_face_where_its_axis_points() {
     // off the face's center, where a one-texel face's filter already reaches
     // across the edges into its neighbors, three steps' worth on WARP.
     let day = create_cube(&ctx.device, &ctx.queue, 4, |face| colors[face].repeat(16));
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     for (face, axis) in AXES.into_iter().enumerate() {
         let pixels = render_cube_frame(
             &ctx,
@@ -149,7 +149,7 @@ fn a_packs_floor_faces_land_where_their_axes_point() {
     let ctx = render_ctx();
     let size = 64;
     let cube = create_cube(&ctx.device, &ctx.queue, floor, |face| decoded[face].clone());
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     for (face, axis) in AXES.into_iter().enumerate() {
         let pixels = render_cube_frame(
             &ctx,
@@ -323,7 +323,7 @@ fn probe_cube(
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(&ctx.surface_sampler),
+                resource: wgpu::BindingResource::Sampler(&ctx.setup.surface_sampler),
             },
             wgpu::BindGroupEntry {
                 binding: 4,
@@ -710,7 +710,7 @@ fn assert_no_seam_looking_along(
     axis: glam::Vec3,
     faces: usize,
 ) {
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     assert_no_seam(axis, faces, |uniforms| {
         render_cube_frame(ctx, uniforms, [cube, dummy, dummy], SEAM_FRAME, SEAM_FRAME)
     });

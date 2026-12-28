@@ -4,11 +4,9 @@ use sunlit_core::renderer::uniforms::Uniforms;
 
 use crate::context::{
     RenderContext, cloud_bind_group, count_non_clear_pixels, create_solid_cube,
-    create_solid_texture, default_test_uniforms, render_ctx, test_mvp_with_eye,
+    create_solid_texture, default_test_uniforms, draw_mesh, render_ctx, test_mvp_with_eye,
 };
-use crate::shells::{
-    FLAG_UNIFORM_DAY, Shell, render_shell_through, render_shell_with, shell_pipeline_blending,
-};
+use crate::shells::{FLAG_UNIFORM_DAY, Shell, render_shell_with};
 
 /// Under the umbra the cloud deck keeps the opacity it has without the
 /// shadow, and only its brightness is darkened, as the ground under it is.
@@ -41,13 +39,25 @@ fn under_the_umbra_the_clouds_keep_their_opacity_and_darken() {
     let solid = |value| create_solid_texture(&ctx.device, &ctx.queue, [value, value, value, 255]);
     let mask = create_solid_cube(&ctx.device, &ctx.queue, [[255, 255, 255, 255]; 6]);
     let group = cloud_bind_group(&ctx, &solid(200), &solid(0), &mask);
-    let pipeline = shell_pipeline_blending(&ctx, Shell::Cloud, None);
-    let frame = |uniforms| render_shell_through(&ctx, &pipeline, uniforms, CLOUD_CASE_SIZE, &group);
+    // Over nothing at all, the blended alpha is the shell's own and its color
+    // is weighted by it.
+    let size = (CLOUD_CASE_SIZE, CLOUD_CASE_SIZE);
+    let pipeline = &ctx.setup.pipelines.cloud;
+    let frame = |uniforms| {
+        draw_mesh(
+            &ctx,
+            pipeline,
+            uniforms,
+            &group,
+            wgpu::Color::TRANSPARENT,
+            size,
+        )
+    };
     let (lit, dark) = (frame(&plain), frame(&shadowed));
 
     let middle = ((CLOUD_CASE_SIZE / 2 * CLOUD_CASE_SIZE + CLOUD_CASE_SIZE / 2) * 4) as usize;
     assert!(
-        lit[middle + 3] > 0 && lit[middle] > 200,
+        lit[middle + 3] > 0 && u32::from(lit[middle]) * 255 > 200 * u32::from(lit[middle + 3]),
         "no lit cloud under the camera: {:?}",
         &lit[middle..middle + 4]
     );

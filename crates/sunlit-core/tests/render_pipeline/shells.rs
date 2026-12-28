@@ -1,12 +1,11 @@
 //! The shells over the globe.
 
-use sunlit_core::geometry::sphere::Vertex;
+use sunlit_core::renderer::Pipelines;
 use sunlit_core::renderer::uniforms::Uniforms;
 
-use crate::common;
 use crate::context::{
     CLEAR_COLOR, RenderContext, count_non_clear_pixels, create_solid_texture,
-    default_test_uniforms, render_ctx, test_bind_group, test_mvp_with_eye,
+    default_test_uniforms, draw_mesh, render_ctx, test_bind_group, test_mvp_with_eye,
 };
 
 /// Bits 3 and 4 of `Uniforms::flags`, as `render_pass.rs` names them: the
@@ -15,8 +14,7 @@ pub(crate) const FLAG_UNIFORM_DAY: u32 = 8;
 
 const FLAG_UNIFORM_NIGHT: u32 = 16;
 
-/// One of the four shells drawn over the globe, with the blend production
-/// gives it.
+/// One of the four shells drawn over the globe.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Shell {
     Cloud,
@@ -26,103 +24,25 @@ pub(crate) enum Shell {
 }
 
 impl Shell {
-    pub(crate) fn entry_points(self) -> (&'static str, &'static str) {
+    fn pipeline(self, pipelines: &Pipelines) -> &wgpu::RenderPipeline {
         match self {
-            Self::Cloud => ("vs_cloud", "fs_cloud"),
-            Self::Rayleigh => ("vs_rayleigh", "fs_rayleigh"),
-            Self::NightglowOrange => ("vs_nightglow_orange", "fs_nightglow_orange"),
-            Self::NightglowGreen => ("vs_nightglow_green", "fs_nightglow_green"),
+            Self::Cloud => &pipelines.cloud,
+            Self::Rayleigh => &pipelines.rayleigh,
+            Self::NightglowOrange => &pipelines.nightglow_orange,
+            Self::NightglowGreen => &pipelines.nightglow_green,
         }
     }
-
-    pub(crate) fn blend(self) -> wgpu::BlendState {
-        let over = |dst_factor| wgpu::BlendState {
-            color: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor,
-                operation: wgpu::BlendOperation::Add,
-            },
-            alpha: wgpu::BlendComponent::OVER,
-        };
-        match self {
-            Self::Cloud => wgpu::BlendState::ALPHA_BLENDING,
-            Self::Rayleigh => over(wgpu::BlendFactor::OneMinusSrcAlpha),
-            Self::NightglowOrange | Self::NightglowGreen => over(wgpu::BlendFactor::One),
-        }
-    }
-}
-
-fn shell_pipeline(ctx: &RenderContext, shell: Shell) -> wgpu::RenderPipeline {
-    shell_pipeline_blending(ctx, shell, Some(shell.blend()))
-}
-
-/// The pipeline of `shell` writing through `blend`, or with `None` writing
-/// what its fragment shader returns.
-pub(crate) fn shell_pipeline_blending(
-    ctx: &RenderContext,
-    shell: Shell,
-    blend: Option<wgpu::BlendState>,
-) -> wgpu::RenderPipeline {
-    let (vs_entry, fs_entry) = shell.entry_points();
-    let layout = ctx
-        .device
-        .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("test_shell_pipeline_layout"),
-            bind_group_layouts: &[Some(&ctx.bind_group_layout)],
-            immediate_size: 0,
-        });
-    ctx.device
-        .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("test_shell_pipeline"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &ctx.shader,
-                entry_point: Some(vs_entry),
-                buffers: &[Some(Vertex::buffer_layout())],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &ctx.shader,
-                entry_point: Some(fs_entry),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview_mask: None,
-            cache: None,
-        })
 }
 
 /// Draw `shell` alone over the clear color, with a solid white cloud map, and
 /// return the RGBA8 pixel data.
 fn render_shell(ctx: &RenderContext, shell: Shell, uniforms: &Uniforms, size: u32) -> Vec<u8> {
     let cloud_tex = create_solid_texture(&ctx.device, &ctx.queue, [255, 255, 255, 255]);
-    let dummy_cube = &ctx.dummy_cube;
+    let dummy_cube = &ctx.setup.placeholders.cube;
     let bind_group = test_bind_group(
         ctx,
         &cloud_tex,
-        &ctx.sampler,
+        &ctx.setup.sampler,
         [dummy_cube, dummy_cube, dummy_cube],
     );
     render_shell_with(ctx, shell, uniforms, size, &bind_group)
@@ -137,84 +57,15 @@ pub(crate) fn render_shell_with(
     size: u32,
     bind_group: &wgpu::BindGroup,
 ) -> Vec<u8> {
-    render_shell_through(ctx, &shell_pipeline(ctx, shell), uniforms, size, bind_group)
-}
-
-/// Draw one shell through `pipeline` over the clear color from `bind_group`,
-/// and return the RGBA8 pixel data.
-pub(crate) fn render_shell_through(
-    ctx: &RenderContext,
-    pipeline: &wgpu::RenderPipeline,
-    uniforms: &Uniforms,
-    size: u32,
-    bind_group: &wgpu::BindGroup,
-) -> Vec<u8> {
-    ctx.queue
-        .write_buffer(&ctx.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
-
-    let extent = wgpu::Extent3d {
-        width: size,
-        height: size,
-        depth_or_array_layers: 1,
-    };
-    let render_texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test_shell_render_target"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
-    let depth_texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("test_shell_depth"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth32Float,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let color_view = render_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let depth_view = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
-
-    let mut encoder = ctx
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test_shell_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &color_view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(CLEAR_COLOR),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth_view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Discard,
-                }),
-                stencil_ops: None,
-            }),
-            ..Default::default()
-        });
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, bind_group, &[]);
-        pass.set_vertex_buffer(0, ctx.vertex_buffer.slice(..));
-        pass.set_index_buffer(ctx.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(0..ctx.index_count, 0, 0..1);
-    }
-    ctx.queue.submit(std::iter::once(encoder.finish()));
-
-    common::read_texture_rgba8(&ctx.device, &ctx.queue, &render_texture, size, size)
-        .expect("reading the render target back")
+    let pipeline = shell.pipeline(&ctx.setup.pipelines);
+    draw_mesh(
+        ctx,
+        pipeline,
+        uniforms,
+        bind_group,
+        CLEAR_COLOR,
+        (size, size),
+    )
 }
 
 #[test]

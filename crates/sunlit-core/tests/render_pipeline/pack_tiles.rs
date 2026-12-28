@@ -358,18 +358,18 @@ fn a_packs_tiles_are_drawn_in_their_cells_as_the_texels_they_were_cut_from() {
         ..uniforms
     };
     let flat = create_solid_texture(&ctx.device, &ctx.queue, [0, 0, 0, 255]);
-    let dummy = &ctx.dummy_cube;
+    let dummy = &ctx.setup.placeholders.cube;
     let draw = |cube: &wgpu::TextureView, tiles: [&wgpu::TextureView; 2]| {
         let group = bind_group_with(
             &ctx,
             &flat,
-            &ctx.surface_sampler,
+            &ctx.setup.surface_sampler,
             [cube, dummy, dummy],
             tiles,
         );
         render_with(&ctx, &uniforms, &group, size, size)
     };
-    let [no_tiles, no_pages] = &ctx.dummy_tiles;
+    let [no_tiles, no_pages] = &ctx.setup.placeholders.tiles;
     let tiled = draw(&floor, [array, surface_tiles.page_view()]);
     let from_floor = draw(&floor, [no_tiles, no_pages]);
     let from_fine = draw(&fine_cube, [no_tiles, no_pages]);

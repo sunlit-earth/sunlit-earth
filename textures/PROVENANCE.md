@@ -105,7 +105,7 @@ and a row `r` of `H` at declination `90 - (r / H) * 180`: the standard
 astronomical all-sky layout, centered on right ascension zero with right
 ascension increasing to the left, north at the top. The loader's own `orient`
 then mirrors it and shifts it a quarter width, and `milky_way_uv` in
-`sphere.wgsl` maps a direction to the result. The measurement: crops at the
+`milky_way.wgsl` maps a direction to the result. The measurement: crops at the
 galactic center, the two Magellanic Clouds, Carina, Crux, Cygnus and Cassiopeia
 are all bright, and crops at the two galactic poles are the darkest of the set,
 which the mirrored reading of the same layout gets backwards.

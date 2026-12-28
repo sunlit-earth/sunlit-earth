@@ -1410,7 +1410,7 @@ fn fullscreen_coverage() -> String {
 fn print_mac_window_list() {
     let out = app_command()
         .arg("displays")
-        .env("RUST_LOG", "sunlit_core::cover=debug")
+        .env("RUST_LOG", "sunlit_platform::cover=debug")
         .output()
         .expect("sunlit-earth displays runs");
     for line in String::from_utf8_lossy(&out.stderr)

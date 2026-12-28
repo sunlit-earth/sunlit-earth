@@ -13,7 +13,7 @@ use sunlit_core::scene::camera::{CameraParams, longitude_of, zoom_to_distance};
 use sunlit_core::scene::sky;
 
 use crate::groups::plain;
-use crate::harness::test_params;
+use crate::harness::{PACK_TIMEOUT, test_params};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start, tile_report};
 use crate::turns::{gpu, shared_gpu};
@@ -62,7 +62,7 @@ fn a_shown_sun_fixed_preview_is_redrawn_once_a_pixel_of_the_turn() {
     group.settle();
     group.advance(&group.clock, pixel.saturating_sub(Duration::from_secs(1)));
     assert!(
-        group.drained_frame(Duration::from_millis(300)).is_none(),
+        group.drained_frame().is_none(),
         "redrawn before the turn had moved the preview a pixel"
     );
     group.advance(&group.clock, Duration::from_secs(2));
@@ -86,7 +86,7 @@ fn a_shown_sun_fixed_preview_is_redrawn_once_a_pixel_of_the_turn() {
     let _ = group.frame_after_change(&earth);
     group.advance(&group.clock, Duration::from_secs(100));
     assert!(
-        group.drained_frame(Duration::from_millis(300)).is_none(),
+        group.drained_frame().is_none(),
         "an Earth-fixed preview was redrawn before two minutes"
     );
     group.advance(&group.clock, Duration::from_secs(25));
@@ -115,7 +115,7 @@ fn the_wanted_tiles_follow_the_turn_and_only_a_hand_on_the_time_is_a_drag() {
         config.params = sun_fixed;
         config.clock = for_config;
     });
-    harness.wait_for_textures("the floors and the preview's tiles");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors and the preview's tiles");
     let noon = settled(&harness, "the tiles at the start", |r| !r.wanted.is_empty());
 
     // The schedule draws the turned globe and asks for what came into view,

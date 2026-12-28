@@ -26,7 +26,7 @@ pub use semver::Version;
 pub use source::{Fetched, HttpUpdateSource, UpdateSource};
 pub use state::Store;
 
-use crate::engine::clock::{Clock, SystemClock};
+use crate::clock::{Clock, SystemClock};
 
 /// How many requests may wait for the thread. They are clicks, a handful in a
 /// session, so a full queue means the thread is stuck in a request and one
@@ -119,7 +119,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::engine::clock::MockClock;
+    use crate::clock::MockClock;
     use crate::test_support::ScratchDir;
 
     struct Fixed;

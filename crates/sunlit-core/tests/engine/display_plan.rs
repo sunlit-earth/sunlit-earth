@@ -1,7 +1,6 @@
 //! What each display mode publishes, and to which screen.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use sunlit_core::config::QualityTier;
 use sunlit_core::display::layout::DisplayMode;
@@ -245,7 +244,7 @@ fn the_anchors_crop_of_a_span_is_the_picture_it_would_have_had_alone() {
 
 /// A canvas taller than the anchor still puts the globe where the anchor had it.
 ///
-/// The weaker half of the identity, and the honest one: `sphere.wgsl` sizes star
+/// The weaker half of the identity, and the honest one: `stars.wgsl` sizes star
 /// sprites against the viewport, so a taller canvas does not draw the same stars
 /// the anchor alone would have. The globe follows the tan-space scaling and does,
 /// which is what this measures: the same disc, the same size, in the same place.
@@ -412,7 +411,7 @@ fn an_unsupported_sample_count_still_renders() {
     assert_eq!(rgba.len(), (width as usize) * (height as usize) * 4);
     assert!(has_lit_pixels(&rgba));
 
-    harness.drained_frame(Duration::from_millis(300));
+    harness.settle();
     let (rgba, _, _) = harness.frame_after_change(&SceneParams {
         sample_count: 64,
         // Change something visible too, so the frame is not suppressed by the

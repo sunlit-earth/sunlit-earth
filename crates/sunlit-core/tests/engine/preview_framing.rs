@@ -9,7 +9,6 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::engine::{DISPLAY_SETTLE, EngineCommand};
 use sunlit_core::params::SceneParams;
 
-use crate::display_change::CHANGE_TIMEOUT;
 use crate::harness::{Framed, Harness, test_params};
 use crate::sinks::{RecordingSink, screen};
 use crate::turns::gpu;
@@ -76,7 +75,7 @@ fn the_preview_frame_is_framed_for_the_anchor_screen() {
     sink.set_monitors(vec![screen("ultrawide", 0, 3440, 1440, true)]);
     harness.hint();
     harness.advance(&clock, DISPLAY_SETTLE + Duration::from_secs(1));
-    assert!(harness.next_layout(CHANGE_TIMEOUT).is_some());
+    harness.next_layout();
     let ultrawide = harness.next_framed();
     approx::assert_relative_eq!(ultrawide.short_edge, 256.0);
 }

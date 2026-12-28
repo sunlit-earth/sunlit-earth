@@ -17,7 +17,7 @@ use sunlit_core::scene::scene_time::{SceneTime, instant_of_override};
 use crate::clouds_variant::wait_for_cloud_size;
 use crate::cube::CubeFixture;
 use crate::groups::surface;
-use crate::harness::{Harness, TIMEOUT, on_day, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, on_day, test_params};
 use crate::sinks::{RecordingSink, screen};
 use crate::support;
 use crate::turns::{gpu, shared_gpu};
@@ -415,7 +415,7 @@ fn has_cloud_texture(harness: &Harness) -> bool {
 
 /// The scene of the switch cases: the grid, with a cloud layer that draws when
 /// it is switched on.
-fn switched(clouds_enabled: bool) -> SceneParams {
+pub(crate) fn switched(clouds_enabled: bool) -> SceneParams {
     SceneParams {
         clouds_enabled,
         cloud_opacity: 0.85,
@@ -494,29 +494,32 @@ fn a_switched_off_cloud_layer_fetches_nothing_until_it_is_switched_on() {
     );
 }
 
-/// Switching the layer off ends a poll that is backing off after a failure:
-/// no further attempt is made while it is off, and switching it back on sends
-/// the poll at once rather than when the backoff would have run out.
-///
-/// Without the switch reaching the worker its retry comes 15 s after the
-/// failure, while the layer is off, which is what the time bound holds.
+/// Switching the layer off ends the wait for the retry of a failed poll: no
+/// attempt is made while it is off, however much time passes, and switching it
+/// back on sends the poll at once rather than when the retry would have come.
 #[test]
 fn switching_the_layer_off_ends_a_failing_retry() {
     let _gpu = gpu();
     let source = Arc::new(CountingClouds::new(true));
     let bands = source.inner.serve_bands();
-    let harness = Harness::start(|config| {
-        config.params = switched(true);
-        config.cloud = Some(Arc::clone(&source) as Arc<dyn CloudSource>);
-    });
-    let failed_at = source.wait_for_fetches(1, "the first poll");
+    let (harness, _sink, clock) = publisher(&switched(true), Some(as_source(&source)));
+    assert!(!first_answer(&harness), "the source is offline");
+    harness.settle_at(&switched(false));
+
+    // The clock has not moved, so no retry can be what fetches.
+    harness
+        .engine
+        .send(EngineCommand::UpdateParams(Box::new(switched(true))));
+    source.wait_for_fetches(2, "switched back on");
 
     harness.settle_at(&switched(false));
     source.set_offline(false);
+    harness.advance(&clock, POLL);
+    harness.finish_a_tick();
     assert_eq!(
         source.fetches_after_quiet(),
-        1,
-        "an attempt after the layer was switched off"
+        2,
+        "an attempt while the layer was switched off"
     );
     assert!(
         !has_cloud_texture(&harness),
@@ -526,49 +529,107 @@ fn switching_the_layer_off_ends_a_failing_retry() {
     harness
         .engine
         .send(EngineCommand::UpdateParams(Box::new(switched(true))));
-    source.wait_for_fetches(2, "switched back on");
-    wait_for_cloud_size(&harness, bands, "switched back on");
-    assert!(
-        failed_at.elapsed() < FIRST_RETRY,
-        "the map arrived {:?} after the failure, which is the backoff's retry rather than the poll the switch owed",
-        failed_at.elapsed()
-    );
-    assert_eq!(source.fetches(), 2);
+    wait_for_cloud_size(&harness, bands, "switched on for good");
+    assert_eq!(source.fetches(), 3);
 }
 
 /// The poll interval of the switch cases, on the mock clock.
 const POLL: Duration = Duration::from_hours(1);
 
+/// A failed poll is tried again after `FIRST_RETRY` on the engine's clock and
+/// no earlier, a second failure waits longer than the first, and the map that
+/// comes when the outage is over is drawn.
+#[test]
+fn a_failed_poll_is_tried_again_on_the_engines_clock() {
+    let _gpu = gpu();
+    let source = Arc::new(CountingClouds::new(true));
+    let bands = source.inner.serve_bands();
+    let (harness, _sink, clock) = publisher(&switched(true), Some(as_source(&source)));
+    assert!(!first_answer(&harness), "the source is offline");
+
+    let short = Duration::from_millis(1);
+    harness.advance(&clock, FIRST_RETRY.saturating_sub(short));
+    harness.finish_a_tick();
+    assert_eq!(source.fetches_after_quiet(), 1, "tried again early");
+    harness.advance(&clock, short);
+    source.wait_for_fetches(2, "the first retry");
+
+    // The engine may take a few of these steps to hear of the failure, which
+    // only makes the wait look longer than it is.
+    let step = Duration::from_secs(1);
+    let mut waited = Duration::ZERO;
+    while source.fetches() < 3 {
+        assert!(waited < POLL, "no second retry after {waited:?}");
+        harness.advance(&clock, step);
+        harness.finish_a_tick();
+        waited += step;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(
+        waited >= FIRST_RETRY * 2,
+        "the second retry came {waited:?} after the first"
+    );
+
+    source.set_offline(false);
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while !has_cloud_texture(&harness) {
+        assert!(std::time::Instant::now() < deadline, "no map after it");
+        harness.advance(&clock, FIRST_RETRY);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    wait_for_cloud_size(&harness, bands, "the outage is over");
+}
+
+/// An engine that stops while a retry is pending takes the cloud worker with
+/// it, rather than leaving its thread to wait the delay out.
+#[test]
+fn a_stopped_engine_leaves_no_cloud_worker_behind() {
+    let _gpu = gpu();
+    let source = Arc::new(CountingClouds::new(true));
+    let (harness, _sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
+    assert!(!first_answer(&harness), "the source is offline");
+    let failed = std::time::Instant::now();
+
+    drop(harness);
+    while Arc::strong_count(&source) > 1 {
+        assert!(
+            failed.elapsed() < FIRST_RETRY.mul_f32(0.8),
+            "the worker still holds its source {:?} after the failure",
+            failed.elapsed()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// With nothing cached and a source that fails, the layer says it has nothing
-/// to show as soon as the first poll has failed, well before the worker's
-/// first retry.
+/// to show as soon as the first poll has failed, without a retry: the clock
+/// stands still, so none can come.
 #[test]
 fn a_cloud_layer_with_nothing_to_show_says_so_before_the_first_retry() {
     let _gpu = gpu();
     let source = Arc::new(CountingClouds::new(true));
-    let start = std::time::Instant::now();
-    let harness = Harness::start(|config| {
-        config.params = switched(true);
-        config.cloud = Some(Arc::clone(&source) as Arc<dyn CloudSource>);
-    });
-    let deadline = start + FIRST_RETRY;
-    let mut answer = None;
-    while let Ok(event) = harness.events.recv_deadline(deadline) {
-        if let EngineEvent::CloudsSettled { drawn } = event {
-            answer = Some(drawn);
-            break;
-        }
-    }
-    assert_eq!(
-        answer,
-        Some(false),
-        "no answer within the {FIRST_RETRY:?} the first retry waits"
+    let (harness, _sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
+    assert!(
+        !first_answer(&harness),
+        "drawn from a source that is offline"
     );
     assert_eq!(source.fetches(), 1);
 }
 
-/// What the worker waits before its first retry, from `cloud_fetcher`.
-const FIRST_RETRY: Duration = Duration::from_secs(15);
+/// Block until the layer has settled, and answer whether it is drawn.
+pub(crate) fn first_answer(harness: &Harness) -> bool {
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    while let Ok(event) = harness.events.recv_deadline(deadline) {
+        if let EngineEvent::CloudsSettled { drawn } = event {
+            harness.finish_a_tick();
+            return drawn;
+        }
+    }
+    panic!("the cloud layer did not settle within {TIMEOUT:?}");
+}
+
+/// What the engine waits before the first retry, from `cloud_fetcher`.
+pub(crate) const FIRST_RETRY: Duration = Duration::from_secs(15);
 
 /// Day mode reads the mask itself, for the ocean color, so a publish waits for
 /// it whether the cloud layer is drawn or not. Every pack but the mask's is
@@ -595,21 +656,17 @@ fn a_day_publish_waits_for_the_mask(clouds: bool) {
         config.build_gate = gate.clone();
     });
 
+    // The mask has to be all that is missing, or the publish could be held by
+    // a floor still on its way.
+    harness.wait_for_slot_texture("day_floor");
+    harness.wait_for_slot_texture("night_floor");
     harness.engine.send(EngineCommand::RenderWallpaperNow);
-    let deadline = std::time::Instant::now() + HELD;
-    let mut published = None;
-    while let Ok(event) = harness.events.recv_deadline(deadline) {
-        if let EngineEvent::WallpaperSet(result) = event {
-            published = Some(result);
-            break;
-        }
-    }
     assert!(
-        published.is_none(),
+        no_publish_follows(&harness),
         "a Day publish went out without the mask, clouds {clouds}"
     );
     gate.open();
-    assert!(harness.wait_for_publish().is_ok());
+    assert!(harness.wait_for_publish_within(PACK_TIMEOUT).is_ok());
     assert_eq!(sink.publications().len(), 1, "clouds {clouds}");
 }
 
@@ -624,14 +681,6 @@ fn a_day_publish_waits_for_the_mask_with_the_clouds_on() {
     let _gpu = gpu();
     a_day_publish_waits_for_the_mask(true);
 }
-
-/// How long the held publish is watched for, on the wall clock.
-const HELD: Duration = Duration::from_secs(3);
-
-/// How long a publish that nothing holds may take on the wall clock: well past
-/// what a loaded machine needs, and short of the wait that would let a held one
-/// go.
-const UNHELD: Duration = CLOUD_WAIT.checked_div(2).expect("half the wait");
 
 /// The banded fixture map, with every fetch held until the case lets it
 /// through, as a slow download would be, or lets it fail, as a dropped
@@ -748,13 +797,14 @@ const PUBLISH_SCREEN: (u32, u32) = (256, 128);
 
 /// An engine that publishes to a recording sink with a cloud source behind
 /// the overlay, and no cube, so that the clouds are the only thing a publish
-/// can be waiting for. With a clock, the poll interval is the hour of the
-/// switch cases.
+/// can be waiting for. Its clock stands still until a case moves it, so
+/// neither [`CLOUD_WAIT`] nor a retry can run out on its own, and its poll
+/// interval is the hour of the switch cases.
 fn publisher(
     params: &SceneParams,
     source: Option<Arc<dyn CloudSource>>,
-    clock: Option<Arc<MockClock>>,
-) -> (Harness, Arc<RecordingSink>) {
+) -> (Harness, Arc<RecordingSink>, Arc<MockClock>) {
+    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
     let sink = Arc::new(RecordingSink::new(vec![screen(
         "only",
         0,
@@ -767,23 +817,23 @@ fn publisher(
         config.params = *params;
         config.wallpaper = sink_for_config;
         config.cloud = source;
-        if let Some(clock) = clock {
-            config.clock = clock as Arc<dyn sunlit_core::engine::clock::Clock>;
-            config.cloud_poll_interval = POLL;
-        }
+        config.clock = Arc::clone(&clock) as Arc<dyn sunlit_core::engine::clock::Clock>;
+        config.cloud_poll_interval = POLL;
     });
-    (harness, sink)
+    (harness, sink, clock)
 }
 
-/// The next `WallpaperSet` within `within` on the wall clock, or `None`.
-fn publish_within(harness: &Harness, within: Duration) -> Option<Result<String, String>> {
-    let deadline = std::time::Instant::now() + within;
-    while let Ok(event) = harness.events.recv_deadline(deadline) {
-        if let EngineEvent::WallpaperSet(result) = event {
-            return Some(result);
-        }
-    }
-    None
+fn as_source<S: CloudSource + 'static>(source: &Arc<S>) -> Arc<dyn CloudSource> {
+    Arc::clone(source) as Arc<dyn CloudSource>
+}
+
+/// Whether neither the events so far nor those of the engine's next few
+/// iterations hold a publish.
+fn no_publish_follows(harness: &Harness) -> bool {
+    !harness
+        .events_after_ticks()
+        .iter()
+        .any(|event| matches!(event, EngineEvent::WallpaperSet(_)))
 }
 
 /// The picture the last publish handed the only screen.
@@ -809,16 +859,12 @@ fn without_clouds(params: &SceneParams) -> SceneParams {
 fn a_wallpaper_waits_for_the_first_cloud_map() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        None,
-    );
+    let (harness, sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
     assert!(
-        publish_within(&harness, HELD).is_none(),
+        no_publish_follows(&harness),
         "the wallpaper went out while the cloud map was still downloading"
     );
     assert!(sink.publications().is_empty());
@@ -841,32 +887,24 @@ fn a_wallpaper_waits_for_the_first_cloud_map() {
 }
 
 /// A wallpaper held for the first fetch goes out on the first failed poll,
-/// after the layer has said it has nothing to show and well before the worker's
-/// first retry.
+/// after the layer has said it has nothing to show and without a retry.
 ///
-/// The mock clock stands still, so the bound on the wait cannot be what lets
-/// it go: only the layer's answer can.
+/// The clock stands still, so the bound on the wait cannot be what lets it go:
+/// only the layer's answer can.
 #[test]
 fn a_wallpaper_does_not_wait_on_a_first_poll_that_failed() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        Some(clock),
-    );
+    let (harness, sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    harness.finish_a_tick();
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the premise: the wallpaper is held while the first poll is out"
     );
 
-    let failed = std::time::Instant::now();
     source.release_failing();
-    let deadline = failed + FIRST_RETRY;
+    let deadline = std::time::Instant::now() + TIMEOUT;
     let mut settled = None;
     let mut published = false;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
@@ -880,10 +918,7 @@ fn a_wallpaper_does_not_wait_on_a_first_poll_that_failed() {
             _ => {}
         }
     }
-    assert!(
-        published,
-        "no wallpaper within the {FIRST_RETRY:?} the first retry waits"
-    );
+    assert!(published, "no wallpaper once the first poll had failed");
     assert_eq!(
         settled,
         Some(false),
@@ -900,30 +935,21 @@ fn a_wallpaper_does_not_wait_on_a_first_poll_that_failed() {
 fn a_wallpaper_waits_for_the_clouds_no_longer_than_the_wait() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        Some(Arc::clone(&clock)),
-    );
+    let (harness, sink, clock) = publisher(&switched(true), Some(as_source(&source)));
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    harness.finish_a_tick();
-    assert!(
-        publish_within(&harness, QUIET).is_none(),
-        "no time has passed"
-    );
+    assert!(no_publish_follows(&harness), "no time has passed");
 
     let short = Duration::from_secs(1);
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the wallpaper went out before {CLOUD_WAIT:?} had passed"
     );
 
     harness.advance(&clock, short);
-    assert_eq!(publish_within(&harness, TIMEOUT), Some(Ok(String::new())));
+    assert_eq!(harness.wait_for_publish(), Ok(String::new()));
     let waited = last_picture(&sink);
 
     harness.settle_at(&without_clouds(&switched(true)));
@@ -943,34 +969,27 @@ fn a_wallpaper_waits_for_the_clouds_no_longer_than_the_wait() {
 fn a_second_wallpaper_waits_for_the_clouds_as_long_as_the_first() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        Some(Arc::clone(&clock)),
-    );
+    let (harness, sink, clock) = publisher(&switched(true), Some(as_source(&source)));
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    harness.finish_a_tick();
-    assert!(publish_within(&harness, QUIET).is_none());
+    assert!(no_publish_follows(&harness));
     harness.advance(&clock, CLOUD_WAIT);
-    assert_eq!(publish_within(&harness, TIMEOUT), Some(Ok(String::new())));
+    assert_eq!(harness.wait_for_publish(), Ok(String::new()));
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
-    harness.finish_a_tick();
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the second wallpaper went out at once on the first one's wait"
     );
     let short = Duration::from_secs(1);
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the second wallpaper went out before {CLOUD_WAIT:?} had passed"
     );
     harness.advance(&clock, short);
-    assert_eq!(publish_within(&harness, TIMEOUT), Some(Ok(String::new())));
+    assert_eq!(harness.wait_for_publish(), Ok(String::new()));
     assert_eq!(sink.publications().len(), 2);
     source.release();
 }
@@ -1027,34 +1046,31 @@ fn a_cube_that_is_not_resident_starts_the_cloud_wait_over() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    harness.finish_a_tick();
-    assert!(publish_within(&harness, QUIET).is_none());
+    assert!(no_publish_follows(&harness));
     let short = Duration::from_secs(1);
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
-    assert!(publish_within(&harness, QUIET).is_none());
+    assert!(no_publish_follows(&harness));
 
     harness
         .engine
         .send(EngineCommand::UpdateParams(Box::new(day_scene_on(
             SEPTEMBER_5,
         ))));
-    harness.finish_a_tick();
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the premise: September's floor holds the wallpaper"
     );
     gate.open();
-    harness.wait_for_textures("September");
-    harness.finish_a_tick();
-    assert!(publish_within(&harness, QUIET).is_none());
+    harness.wait_for_textures_within(PACK_TIMEOUT, "September");
+    assert!(no_publish_follows(&harness));
 
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));
     assert!(
-        publish_within(&harness, QUIET).is_none(),
+        no_publish_follows(&harness),
         "the wallpaper went out on a wait that began before the cubes were resident"
     );
     harness.advance(&clock, short);
-    assert_eq!(publish_within(&harness, TIMEOUT), Some(Ok(String::new())));
+    assert_eq!(harness.wait_for_publish(), Ok(String::new()));
     source.release();
 }
 
@@ -1074,15 +1090,11 @@ fn a_wallpaper_does_not_wait_for_a_layer_that_is_not_drawn() {
     ];
     for (what, params, has_source) in cases {
         let source = Arc::new(HeldClouds::new());
-        let (harness, sink) = publisher(
-            &params,
-            has_source.then(|| Arc::clone(&source) as Arc<dyn CloudSource>),
-            None,
-        );
+        let (harness, sink, _clock) = publisher(&params, has_source.then(|| as_source(&source)));
         harness.engine.send(EngineCommand::RenderWallpaperNow);
         assert_eq!(
-            publish_within(&harness, UNHELD),
-            Some(Ok(String::new())),
+            harness.wait_for_publish(),
+            Ok(String::new()),
             "{what}: the wallpaper waited"
         );
         assert_eq!(sink.publications().len(), 1, "{what}");
@@ -1097,12 +1109,7 @@ fn a_wallpaper_does_not_wait_for_a_layer_that_is_not_drawn() {
 fn a_later_cloud_poll_does_not_hold_a_wallpaper() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        Some(Arc::clone(&clock)),
-    );
+    let (harness, sink, clock) = publisher(&switched(true), Some(as_source(&source)));
     source.wait_for_entered(1, "the first poll");
     source.release();
     harness.wait_for_slot_texture("cloud_background_texture");
@@ -1114,8 +1121,8 @@ fn a_later_cloud_poll_does_not_hold_a_wallpaper() {
 
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     assert_eq!(
-        publish_within(&harness, UNHELD),
-        Some(Ok(String::new())),
+        harness.wait_for_publish(),
+        Ok(String::new()),
         "a poll in flight held the wallpaper"
     );
     assert_eq!(sink.publications().len(), 1);
@@ -1128,21 +1135,17 @@ fn a_later_cloud_poll_does_not_hold_a_wallpaper() {
 fn switching_the_layer_off_releases_a_waiting_wallpaper() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        None,
-    );
+    let (harness, sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    assert!(publish_within(&harness, QUIET).is_none());
+    assert!(no_publish_follows(&harness));
 
     harness
         .engine
         .send(EngineCommand::UpdateParams(Box::new(switched(false))));
     assert_eq!(
-        publish_within(&harness, UNHELD),
-        Some(Ok(String::new())),
+        harness.wait_for_publish(),
+        Ok(String::new()),
         "the wallpaper still waited for a layer that is off"
     );
     assert_eq!(sink.publications().len(), 1);
@@ -1155,14 +1158,10 @@ fn switching_the_layer_off_releases_a_waiting_wallpaper() {
 fn a_wallpaper_waiting_for_the_clouds_is_made_when_the_engine_stops() {
     let _gpu = gpu();
     let source = Arc::new(HeldClouds::new());
-    let (harness, sink) = publisher(
-        &switched(true),
-        Some(Arc::clone(&source) as Arc<dyn CloudSource>),
-        None,
-    );
+    let (harness, sink, _clock) = publisher(&switched(true), Some(as_source(&source)));
     harness.engine.send(EngineCommand::RenderWallpaperNow);
     source.wait_for_entered(1, "the first poll");
-    assert!(publish_within(&harness, QUIET).is_none());
+    assert!(no_publish_follows(&harness));
 
     let Harness { engine, events, .. } = harness;
     engine.shutdown();

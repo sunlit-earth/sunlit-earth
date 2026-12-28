@@ -140,7 +140,7 @@ impl<'a> RenderTarget<'a> {
 /// This is one of the two translation points for `SceneParams` (the other is
 /// the Slint bridge in the app): everything the shader reads is derived here
 /// and nowhere else. It takes `OutputParams`, so the fields of view and the pan
-/// it reads are already the output's own, derived by `display::layout`. The
+/// it reads are already the output's own, derived by `scene::framing`. The
 /// Moon's placement is part of that derivation, and the
 /// placement is what decides whether there is a silhouette to draw at all, so
 /// this is also the one place that can narrow the selection: a Moon with no

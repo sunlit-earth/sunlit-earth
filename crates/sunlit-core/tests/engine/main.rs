@@ -6,7 +6,7 @@
 //! adapter differences.
 //!
 //! An engine start costs about 1.3 seconds, almost all of it the wgpu device
-//! and the seven pipelines compiled from `sphere.wgsl`, and none of it depends
+//! and the ten pipelines compiled from the shader, and none of it depends
 //! on anything a case varies. So the cases are grouped by the configuration
 //! they need, each group shares one engine for the whole run, and everything a
 //! case does differ in reaches that engine as a command. What cannot be a

@@ -125,7 +125,7 @@ jobs:
 
       - name: Unit tests
         if: inputs.mode == 'check'
-        run: cargo test --workspace --lib --bins --locked -- --show-output
+        run: cargo unit --locked -- --show-output
         shell: bash
 
       - name: Build
@@ -146,7 +146,7 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          cargo xtask bundle --platform macos \
+          cargo run -p xtask -- bundle --platform macos \
             --exe target/$TARGET/release/sunlit-earth --out "${{ github.workspace }}/dist" --verify
           echo "bundle step took $(( $(date +%s) - start )) s, xtask compile included"
           ls -l "${{ github.workspace }}/dist"

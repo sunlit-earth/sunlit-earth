@@ -7,9 +7,9 @@
 
 mod frame;
 mod gpu_setup;
+mod page_table;
 mod render_pass;
 pub mod residency;
-mod sizing;
 mod slots;
 mod surface;
 mod texture_routing;
@@ -17,28 +17,28 @@ mod textures;
 pub mod tiles;
 pub mod uniforms;
 
+pub use crate::sample_count::build_aa_options;
+pub use gpu_setup::{PassSetup, Pipelines, Placeholders, shader_source};
 pub use render_pass::read_texture_rgba8;
-pub use sizing::build_aa_options;
 pub use slots::{SlotLayout, TEXTURE_LABELS};
 pub use surface::surface_sampler_descriptor;
 
-pub(crate) use sizing::resolve_sample_count;
 pub(crate) use surface::{SurfaceFormats, SurfaceLayer};
 
 use std::path::PathBuf;
 
 use tracing::debug;
 
-use crate::assets::cloud_fetcher::NotifyFn;
 use crate::assets::mailbox::TextureMailbox;
 use crate::assets::tiles::{Geometry, Pack, PackKind};
 use crate::memory_report::{ExpectedTexture, MemoryReport};
 use crate::params::{OutputParams, SceneParams};
 use crate::scene::sky::{PlanetKind, SkyState};
+use sunlit_platform::notify::NotifyFn;
 
 use frame::{FrameState, build_frame_state};
 use gpu_setup::{
-    COLOR_FORMAT, DEPTH_FORMAT, Pipelines, create_render_textures, rebuild_msaa_resources,
+    COLOR_FORMAT, DEPTH_FORMAT, create_render_textures, rebuild_msaa_resources,
     rebuild_render_textures,
 };
 use slots::{SLOT_LABELS, TextureMode};

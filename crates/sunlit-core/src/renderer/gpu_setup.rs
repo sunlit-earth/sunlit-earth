@@ -102,6 +102,210 @@ fn dummy_tiles(device: &wgpu::Device, queue: &wgpu::Queue) -> [wgpu::TextureView
     })
 }
 
+/// What fills the places of a bind group that has nothing of its own to put
+/// there: 1x1 black textures, and tiles that draw the floor everywhere.
+pub struct Placeholders {
+    /// For binding 1 of a group that draws from a cube, and for binding 3 of
+    /// every group but the clouds'.
+    pub texture: wgpu::TextureView,
+    /// For bindings 4 to 6.
+    pub cube: wgpu::TextureView,
+    /// For bindings 7 and 8.
+    pub tiles: [wgpu::TextureView; 2],
+}
+
+impl Placeholders {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let dummy_cube =
+            surface::mipmapped_cube(device, queue, "dummy_cube", 1, |_| vec![0, 0, 0, 255]);
+        let cube = dummy_cube.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::Cube),
+            ..Default::default()
+        });
+        let dummy_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dummy_1x1"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &dummy_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &[0, 0, 0, 255],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let texture = dummy_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self {
+            texture,
+            cube,
+            tiles: dummy_tiles(device, queue),
+        }
+    }
+}
+
+/// Everything the draws of the pass share: the uniform buffer, the samplers,
+/// the layout of their bind groups, the shader and the pipelines.
+///
+/// Public, with the parts of it, so that the cases of `tests/render_pipeline/`
+/// draw through the renderer's own setup rather than through a copy of it.
+pub struct PassSetup {
+    pub uniform_buffer: wgpu::Buffer,
+    /// What the flat textures are read through.
+    pub sampler: wgpu::Sampler,
+    /// What the cubes and the tiles are read through.
+    pub surface_sampler: wgpu::Sampler,
+    bind_group_layout: wgpu::BindGroupLayout,
+    pub placeholders: Placeholders,
+    pipeline_layout: wgpu::PipelineLayout,
+    shader: wgpu::ShaderModule,
+    pub pipelines: Pipelines,
+}
+
+impl PassSetup {
+    /// Set the pass up for targets of `sample_count` samples. `cpu_adapter` is
+    /// whether the device is a CPU, which reads the surface without anisotropy.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cpu_adapter: bool,
+        sample_count: u32,
+    ) -> Self {
+        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("uniforms"),
+            size: std::mem::size_of::<Uniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("texture_sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear, // trilinear
+            anisotropy_clamp: 16,
+            ..Default::default()
+        });
+
+        let surface_sampler =
+            device.create_sampler(&surface::surface_sampler_descriptor(cpu_adapter));
+
+        let bind_group_layout = create_bind_group_layout(device);
+        let placeholders = Placeholders::new(device, queue);
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sphere_pipeline_layout"),
+            bind_group_layouts: &[Some(&bind_group_layout)],
+            immediate_size: 0,
+        });
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sphere_shader"),
+            source: wgpu::ShaderSource::Wgsl(shader_source().into()),
+        });
+
+        let pipelines = Pipelines::build(device, &pipeline_layout, &shader, sample_count);
+        Self {
+            uniform_buffer,
+            sampler,
+            surface_sampler,
+            bind_group_layout,
+            placeholders,
+            pipeline_layout,
+            shader,
+            pipelines,
+        }
+    }
+
+    /// A bind group of the shared layout: `flat` at bindings 1 and 3, read
+    /// through `sampler`, `cubes` at 4 to 6, and `tiles` at 7 and 8.
+    pub fn bind_group(
+        &self,
+        device: &wgpu::Device,
+        [texture, background]: [&wgpu::TextureView; 2],
+        sampler: &wgpu::Sampler,
+        cubes: [&wgpu::TextureView; 3],
+        tiles: [&wgpu::TextureView; 2],
+    ) -> wgpu::BindGroup {
+        create_bind_group(
+            device,
+            &self.bind_group_layout,
+            &self.uniform_buffer,
+            &Bindings {
+                texture,
+                sampler,
+                background,
+                cubes,
+                tiles,
+            },
+            "bind_group",
+        )
+    }
+}
+
+/// The one bind group layout every draw of the pass uses.
+fn create_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bind_group_layout"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            texture_entry(1, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            texture_entry(3, wgpu::TextureViewDimension::D2),
+            texture_entry(4, wgpu::TextureViewDimension::Cube),
+            texture_entry(5, wgpu::TextureViewDimension::Cube),
+            texture_entry(6, wgpu::TextureViewDimension::Cube),
+            texture_entry(7, wgpu::TextureViewDimension::D2Array),
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one linear setup sequence; the pipelines it builds are a table in Pipelines::build"
@@ -151,108 +355,21 @@ pub(super) fn create_renderer(
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     });
 
-    // One shared uniform buffer feeds the globe, atmosphere, and sky pipelines.
-    let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("uniforms"),
-        size: std::mem::size_of::<Uniforms>() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-
-    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-        label: Some("texture_sampler"),
-        address_mode_u: wgpu::AddressMode::Repeat,
-        address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Linear,
-        min_filter: wgpu::FilterMode::Linear,
-        mipmap_filter: wgpu::MipmapFilterMode::Linear, // trilinear
-        anisotropy_clamp: 16,
-        ..Default::default()
-    });
-
-    let surface_sampler = device.create_sampler(&surface::surface_sampler_descriptor(cpu_adapter));
-
-    let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("bind_group_layout"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
+    let PassSetup {
+        uniform_buffer,
+        sampler,
+        surface_sampler,
+        bind_group_layout,
+        placeholders:
+            Placeholders {
+                texture: dummy_texture_view,
+                cube: dummy_cube_view,
+                tiles: [dummy_tile_view, dummy_page_view],
             },
-            texture_entry(1, wgpu::TextureViewDimension::D2),
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            texture_entry(3, wgpu::TextureViewDimension::D2),
-            texture_entry(4, wgpu::TextureViewDimension::Cube),
-            texture_entry(5, wgpu::TextureViewDimension::Cube),
-            texture_entry(6, wgpu::TextureViewDimension::Cube),
-            texture_entry(7, wgpu::TextureViewDimension::D2Array),
-            wgpu::BindGroupLayoutEntry {
-                binding: 8,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Uint,
-                    view_dimension: wgpu::TextureViewDimension::D2Array,
-                    multisampled: false,
-                },
-                count: None,
-            },
-        ],
-    });
-
-    // 1x1 black placeholders: the flat one at binding 1 for every group that
-    // draws from a cube, the cube one wherever a group has no cube to put.
-    let dummy_cube =
-        surface::mipmapped_cube(&device, &queue, "dummy_cube", 1, |_| vec![0, 0, 0, 255]);
-    let dummy_cube_view = dummy_cube.create_view(&wgpu::TextureViewDescriptor {
-        dimension: Some(wgpu::TextureViewDimension::Cube),
-        ..Default::default()
-    });
-    let dummy_texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("dummy_1x1"),
-        size: wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &dummy_texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &[0, 0, 0, 255],
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: Some(1),
-        },
-        wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-    );
-    let dummy_texture_view = dummy_texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let [dummy_tile_view, dummy_page_view] = dummy_tiles(&device, &queue);
+        pipeline_layout,
+        shader,
+        pipelines,
+    } = PassSetup::new(&device, &queue, cpu_adapter, sample_count);
 
     // The grid, always loaded at slot 0, is a cube the globe reads through the
     // same direction and sampler as the surface.
@@ -330,21 +447,8 @@ pub(super) fn create_renderer(
         .take(2),
     );
 
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sphere_pipeline_layout"),
-        bind_group_layouts: &[Some(&bind_group_layout)],
-        immediate_size: 0,
-    });
-
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sphere_shader"),
-        source: wgpu::ShaderSource::Wgsl(sphere_shader_source().into()),
-    });
-
     let (render_texture, depth_texture, msaa_texture_view, msaa_depth_view) =
         create_render_textures(&device, width, height, sample_count, PREVIEW_USAGE);
-
-    let pipelines = Pipelines::build(&device, &pipeline_layout, &shader, sample_count);
 
     crate::memory::log_memory_usage("after GPU resource creation");
 
@@ -400,7 +504,7 @@ pub(super) fn create_renderer(
 /// They are built together because they share a sample count: an MSAA change
 /// invalidates all ten at once, and a pipeline left behind at the old count is
 /// a wgpu validation error on the engine thread rather than a wrong picture.
-pub(super) struct Pipelines {
+pub struct Pipelines {
     pub sphere: wgpu::RenderPipeline,
     pub star: wgpu::RenderPipeline,
     pub milky_way: wgpu::RenderPipeline,
@@ -414,7 +518,7 @@ pub(super) struct Pipelines {
 }
 
 impl Pipelines {
-    pub(super) fn build(
+    fn build(
         device: &wgpu::Device,
         pipeline_layout: &wgpu::PipelineLayout,
         shader: &wgpu::ShaderModule,
@@ -611,14 +715,24 @@ const STAR_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     },
 ];
 
-/// The globe's shader as the renderer compiles it: the blend functions, then
-/// everything else.
-fn sphere_shader_source() -> String {
-    format!(
-        "{}\n{}",
+/// The shader as the renderer compiles it: every section, in one module. WGSL
+/// lets a declaration be used before it is made, so their order is free.
+pub fn shader_source() -> String {
+    [
         include_str!("../../shaders/blend.wgsl"),
-        include_str!("../../shaders/sphere.wgsl"),
-    )
+        include_str!("../../shaders/common.wgsl"),
+        include_str!("../../shaders/sky_lens.wgsl"),
+        include_str!("../../shaders/stars.wgsl"),
+        include_str!("../../shaders/moon.wgsl"),
+        include_str!("../../shaders/earth.wgsl"),
+        include_str!("../../shaders/shells.wgsl"),
+        include_str!("../../shaders/eclipse.wgsl"),
+        include_str!("../../shaders/clouds.wgsl"),
+        include_str!("../../shaders/limb.wgsl"),
+        include_str!("../../shaders/sun.wgsl"),
+        include_str!("../../shaders/milky_way.wgsl"),
+    ]
+    .join("\n")
 }
 
 fn create_pipeline(
@@ -809,7 +923,7 @@ fn replace_render_textures(res: &mut Renderer, width: u32, height: u32, sample_c
 
 #[cfg(test)]
 mod tests {
-    use super::sphere_shader_source;
+    use super::shader_source;
 
     /// The names naga's MSL writer gives the cube textures a translation
     /// declares, each as it appears in front of `.sample(`.
@@ -837,7 +951,7 @@ mod tests {
     /// This is the one place off a Mac that sees it.
     #[test]
     fn metal_is_never_asked_for_a_cube_gradient() {
-        let module = naga::front::wgsl::parse_str(&sphere_shader_source())
+        let module = naga::front::wgsl::parse_str(&shader_source())
             .unwrap_or_else(|e| panic!("the shader parses: {e}"));
         let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),

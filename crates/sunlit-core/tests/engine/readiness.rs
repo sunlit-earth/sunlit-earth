@@ -23,7 +23,7 @@ use sunlit_core::renderer::surface_sampler_descriptor;
 use sunlit_core::renderer::tiles::TileId;
 
 use crate::cover::ScriptedProbe;
-use crate::harness::{Harness, TIMEOUT};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT};
 use crate::packs::build_every_pack;
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
@@ -100,8 +100,8 @@ fn rig_configured(
         config.tile_gate = gate_for_config;
         configure(config);
     });
-    harness.wait_for_textures("the floors and the preview's tiles");
-    harness.wait_for_slot_texture("night_floor");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors and the preview's tiles");
+    harness.wait_for_slot_texture_within(PACK_TIMEOUT, "night_floor");
     Rig {
         dir,
         harness,
@@ -121,7 +121,17 @@ fn missing(report: &TileReport) -> usize {
 
 /// The report once `until` holds of it.
 fn report_when(harness: &Harness, what: &str, until: impl Fn(&TileReport) -> bool) -> TileReport {
-    let deadline = Instant::now() + TIMEOUT;
+    report_within(TIMEOUT, harness, what, until)
+}
+
+/// The same, with a limit of the case's own.
+fn report_within(
+    limit: Duration,
+    harness: &Harness,
+    what: &str,
+    until: impl Fn(&TileReport) -> bool,
+) -> TileReport {
+    let deadline = Instant::now() + limit;
     loop {
         let report = tile_report(harness);
         if until(&report) {
@@ -147,6 +157,21 @@ fn ask_with_the_gate_shut(rig: &Rig, before: &TileReport) -> TileReport {
         "the premise: the screen wants the finer level where the preview does not"
     );
     owed
+}
+
+/// Ask for an export as a caller that waits on the answer does, and hand back
+/// where the answer arrives.
+fn ask_for_an_export(
+    rig: &Rig,
+    (width, height): (u32, u32),
+) -> crossbeam_channel::Receiver<Result<Vec<u8>, sunlit_core::engine::ExportError>> {
+    let (reply, answer) = crossbeam_channel::bounded(1);
+    rig.harness.engine.send(EngineCommand::ExportPixels {
+        width,
+        height,
+        reply,
+    });
+    answer
 }
 
 /// The pixels of the `index`th publication's one screen.
@@ -183,7 +208,7 @@ fn a_publish_waits_for_the_tiles_its_screen_wants_and_goes_out_when_they_land() 
     let (preview, _, _) = rig.harness.frame_after_change(&scene);
 
     let owed = ask_with_the_gate_shut(&rig, &before);
-    std::thread::sleep(Duration::from_millis(200));
+    rig.harness.finish_a_few_ticks();
     assert!(
         rig.sink.publications().is_empty(),
         "a wallpaper went out while its tiles were on their way"
@@ -390,9 +415,11 @@ fn to_another_month_from(rig: &Rig, params: &SceneParams) -> usize {
 }
 
 /// The report once the screen's tiles of `month` are in the set, which is
-/// once its floor is resident and its pack open.
+/// once its floor is resident and its pack open, which may still have to be
+/// built.
 fn screen_wanted_in(rig: &Rig, month: usize) -> TileReport {
-    let report = report_when(
+    let report = report_within(
+        PACK_TIMEOUT,
         &rig.harness,
         "the new month's screen tiles are wanted",
         |r| {
@@ -506,7 +533,7 @@ fn the_tile_wait_is_not_renewed_by_the_packs_of_other_months() {
 
     rig.harness
         .advance(&rig.clock, TILE_WAIT.saturating_sub(Duration::from_secs(1)));
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + PACK_TIMEOUT;
     while rig
         .harness
         .engine
@@ -859,21 +886,10 @@ fn an_export_waits_for_its_own_tiles_and_not_for_a_publishs() {
     });
     ask_with_the_gate_shut(&rig, &before);
 
-    let engine = &rig.harness.engine;
-    let answered = std::thread::scope(|scope| {
-        let (done, answer) = crossbeam_channel::bounded(1);
-        scope.spawn(move || {
-            let _ = done.send(engine.export_pixels(width, height));
-        });
-        let answered = answer.recv_timeout(Duration::from_secs(10));
-        if answered.is_err() {
-            rig.harness.advance(&rig.clock, TILE_WAIT);
-            let _ = answer.recv_timeout(TIMEOUT);
-        }
-        answered
-    });
+    let answer = ask_for_an_export(&rig, (width, height));
+    rig.harness.finish_a_few_ticks();
     assert!(
-        answered.is_ok_and(|pixels| pixels.is_ok()),
+        answer.try_recv().is_ok_and(|pixels| pixels.is_ok()),
         "an export at the preview's size, whose tiles are resident, waited for the screen's"
     );
     assert!(rig.sink.publications().is_empty());
@@ -963,30 +979,20 @@ fn an_export_answered_as_the_engine_stops_under_a_hold_keeps_the_held_instant() 
     rig.harness.settle();
     rig.gate.shut();
 
-    let engine = &rig.harness.engine;
-    let held = std::thread::scope(|scope| {
-        let (done, answer) = crossbeam_channel::bounded(1);
-        scope.spawn(move || {
-            let _ = done.send(engine.export_pixels(SCREEN.0, SCREEN.1));
-        });
-        assert!(
-            answer.recv_timeout(Duration::from_millis(200)).is_err(),
-            "the premise: the export waits for its tiles"
-        );
-        rig.harness.advance(&rig.clock, TILE_WAIT);
-        answer
-            .recv_timeout(TIMEOUT)
-            .expect("an answer")
-            .expect("pixels")
-    });
+    let answer = ask_for_an_export(&rig, SCREEN);
+    rig.harness.finish_a_few_ticks();
+    assert!(
+        answer.try_recv().is_err(),
+        "the premise: the export waits for its tiles"
+    );
+    rig.harness.advance(&rig.clock, TILE_WAIT);
+    let held = answer
+        .recv_timeout(TIMEOUT)
+        .expect("an answer")
+        .expect("pixels");
 
     rig.harness.advance(&rig.clock, Duration::from_hours(6));
-    let (reply, replies) = crossbeam_channel::bounded(1);
-    rig.harness.engine.send(EngineCommand::ExportPixels {
-        width: SCREEN.0,
-        height: SCREEN.1,
-        reply,
-    });
+    let replies = ask_for_an_export(&rig, SCREEN);
     rig.harness.settle();
     assert!(
         replies.try_recv().is_err(),
@@ -1081,27 +1087,22 @@ fn an_export_a_caller_waits_on_waits_for_its_tiles() {
     settled(&rig.harness, "the preview's tiles", |r| {
         !r.wanted.is_empty()
     });
-    let engine = &rig.harness.engine;
-    let answered_within = |wait: Duration, before: &dyn Fn()| {
-        std::thread::scope(|scope| {
-            let (done, answer) = crossbeam_channel::bounded(1);
-            scope.spawn(move || {
-                let _ = done.send(engine.export_pixels(SCREEN.0, SCREEN.1));
-            });
-            assert!(
-                answer.recv_timeout(wait).is_err(),
-                "answered while its tiles were on their way"
-            );
-            before();
-            answer
-                .recv_timeout(TIMEOUT)
-                .expect("an answer")
-                .expect("pixels")
-        })
+    let answered_after = |release: &dyn Fn()| {
+        let answer = ask_for_an_export(&rig, SCREEN);
+        rig.harness.finish_a_few_ticks();
+        assert!(
+            answer.try_recv().is_err(),
+            "answered while its tiles were on their way"
+        );
+        release();
+        answer
+            .recv_timeout(TIMEOUT)
+            .expect("an answer")
+            .expect("pixels")
     };
 
     rig.gate.shut();
-    let waited = answered_within(Duration::from_millis(200), &|| rig.gate.open());
+    let waited = answered_after(&|| rig.gate.open());
     assert!(
         waited == rig.harness.export(SCREEN.0, SCREEN.1),
         "the export did not wait for every tile"
@@ -1109,7 +1110,7 @@ fn an_export_a_caller_waits_on_waits_for_its_tiles() {
 
     rig.gate.shut();
     rig.harness.settle_at(&day_over(-100.0, 0.0, 0.55));
-    answered_within(Duration::from_millis(200), &|| {
+    answered_after(&|| {
         rig.harness.advance(&rig.clock, TILE_WAIT);
     });
     rig.gate.open();

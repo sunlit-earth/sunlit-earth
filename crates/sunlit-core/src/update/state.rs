@@ -93,7 +93,7 @@ impl Store {
 
     pub fn save_state(&self, state: &UpdateState) {
         if let Some(path) = self.path(STATE_FILE) {
-            crate::files::write_toml(state, &path, "update state");
+            sunlit_platform::files::write_toml(state, &path, "update state");
         }
     }
 
@@ -114,13 +114,13 @@ fn write_atomically(path: &Path, body: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let unfinished = crate::files::unfinished(path, "~");
+    let unfinished = sunlit_platform::files::unfinished(path, "~");
     std::fs::write(&unfinished, body)?;
     if let Err(e) = std::fs::rename(&unfinished, path) {
         let _ = std::fs::remove_file(&unfinished);
         return Err(e);
     }
-    crate::files::sweep_unfinished(path, "~");
+    sunlit_platform::files::sweep_unfinished(path, "~");
     Ok(())
 }
 

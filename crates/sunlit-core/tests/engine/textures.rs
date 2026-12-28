@@ -117,7 +117,7 @@ fn a_switch_to_the_current_resolution_does_nothing() {
 
     harness.set_texture_resolution(SURFACE_RESOLUTION);
     assert!(
-        harness.drained_frame(Duration::from_millis(500)).is_none(),
+        harness.drained_frame().is_none(),
         "a switch to the setting already in force must not re-render"
     );
 }
@@ -248,12 +248,12 @@ fn a_stale_arrival_produces_no_frame_at_all() {
     wait_for_panorama_width(&harness, WIDE, "at startup");
     harness.set_texture_resolution(WIDE / 2);
     wait_for_panorama_width(&harness, WIDE / 2, "after the switch");
-    harness.drained_frame(Duration::from_millis(300));
+    harness.drained_frame();
 
     mailbox.post(decoded(MILKY_WAY_SLOT, WIDE, 0, 0));
     harness.engine.send(EngineCommand::Poke);
     assert!(
-        harness.drained_frame(Duration::from_millis(500)).is_none(),
+        harness.drained_frame().is_none(),
         "a discarded arrival must not reach the GPU, and so must not produce a frame"
     );
 }
@@ -568,6 +568,8 @@ fn day_tiles(pack: &tiles::Pack, faces: &FaceSet, mask: &[Vec<bool>]) -> DayTile
 /// out of the open water counts, since its gutter is read from the
 /// neighboring face.
 #[test]
+#[ignore = "about ten seconds over the committed faces, whose answer changes only with the faces or \
+            the tile cutter: run it after either"]
 fn the_real_day_packs_store_the_sea_ice_and_flag_the_open_water() {
     let _gpu = gpu();
     let (cube, cache) = match &*REAL_PACKS {

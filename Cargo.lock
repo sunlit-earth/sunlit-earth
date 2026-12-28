@@ -2214,7 +2214,7 @@ dependencies = [
  "icu_provider",
  "objc2 0.6.5",
  "pulldown-cmark",
- "resvg 0.49.0",
+ "resvg",
  "skrifa",
 ]
 
@@ -2242,7 +2242,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rayon",
- "resvg 0.49.0",
+ "resvg",
  "rowan",
  "rspolib",
  "serde",
@@ -2292,7 +2292,7 @@ dependencies = [
  "pin-weak",
  "portable-atomic",
  "raw-window-handle",
- "resvg 0.49.0",
+ "resvg",
  "rgb",
  "scopeguard",
  "skrifa",
@@ -4564,23 +4564,8 @@ dependencies = [
  "rgb",
  "svgtypes",
  "tiny-skia 0.12.0",
- "usvg 0.49.0",
+ "usvg",
  "zune-jpeg",
-]
-
-[[package]]
-name = "resvg"
-version = "0.50.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77bb4b284cf8a5c8ae721594af53387fb755d2196fddb32b2acfb4fa9251fa0c"
-dependencies = [
- "bytemuck",
- "log",
- "pico-args",
- "rgb",
- "svgtypes",
- "tiny-skia 0.12.0",
- "usvg 0.50.0",
 ]
 
 [[package]]
@@ -5333,21 +5318,12 @@ dependencies = [
  "crc32fast",
  "crossbeam-channel",
  "dds",
- "dirs",
- "dispatch2",
  "glam 0.34.3",
  "image",
  "jxl-oxide",
  "libc",
  "mach2",
  "naga",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-color-sync",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "png",
  "pollster",
  "proptest",
  "rayon",
@@ -5356,18 +5332,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sunlit-platform",
  "time",
  "toml",
  "tracing",
  "ureq",
- "wayland-client",
- "wayland-protocols-wlr",
  "wgpu",
- "windows",
  "windows-sys 0.61.2",
- "winreg",
- "x11rb 0.14.0",
- "zbus",
 ]
 
 [[package]]
@@ -5402,6 +5373,35 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "windows-sys 0.61.2",
+ "x11rb 0.14.0",
+ "zbus",
+]
+
+[[package]]
+name = "sunlit-platform"
+version = "0.6.1-beta.1"
+dependencies = [
+ "approx",
+ "crossbeam-channel",
+ "dirs",
+ "dispatch2",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-color-sync",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "png",
+ "rustix 1.1.6",
+ "serde",
+ "toml",
+ "tracing",
+ "wayland-client",
+ "wayland-protocols-wlr",
+ "windows",
+ "windows-sys 0.61.2",
+ "winreg",
  "x11rb 0.14.0",
  "zbus",
 ]
@@ -6031,25 +6031,6 @@ dependencies = [
  "unicode-script",
  "unicode-vo",
  "xmlwriter",
-]
-
-[[package]]
-name = "usvg"
-version = "0.50.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdb896f04730b97805bbc3191fc57e4bf03face0f14577dd42e783c4d8c98802"
-dependencies = [
- "data-url",
- "imagesize",
- "kurbo",
- "log",
- "pico-args",
- "roxmltree",
- "simplecss",
- "siphasher",
- "strict-num",
- "svgtypes",
- "tiny-skia-path 0.12.0",
 ]
 
 [[package]]
@@ -7130,7 +7111,7 @@ dependencies = [
  "icns",
  "ico",
  "image",
- "resvg 0.50.0",
+ "resvg",
  "serde",
  "serde_json",
  "sha2",

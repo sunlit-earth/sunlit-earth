@@ -21,7 +21,7 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::renderer::tiles::TileId;
 use sunlit_core::scene::month::{month_ahead, month_in_force};
 
-use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, test_params};
 use crate::packs::build_every_pack;
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
@@ -401,7 +401,7 @@ fn a_floor_made_resident_while_idle_draws_no_frame() {
     wait_for_every_floor(&harness, Some(&clock));
     harness.finish_a_tick();
     assert_eq!(
-        harness.drained_frame(Duration::ZERO),
+        harness.drained_frame(),
         None,
         "a frame was drawn while floors were made resident"
     );
@@ -564,7 +564,7 @@ fn the_month_aheads_pack_landing_without_a_frame_asks_for_its_tiles() {
         config.params = on(&view(), april - time::Duration::hours(2));
     });
 
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + PACK_TIMEOUT;
     loop {
         let report = tile_report(&harness);
         if report.wanted[report.in_view..]

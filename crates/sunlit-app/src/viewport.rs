@@ -17,8 +17,8 @@ use sunlit_core::engine::{EngineCommand, preview_target_size};
 use tracing::debug;
 
 use crate::MainWindow;
+use crate::convert::slider_u32;
 use crate::engine_client::EngineLink;
-use crate::ui_callbacks;
 
 /// How often the app checks whether the preview viewport changed size.
 const VIEWPORT_POLL: Duration = Duration::from_millis(200);
@@ -124,8 +124,8 @@ pub fn wire(window: &MainWindow, link: &EngineLink, quality: QualityTier) -> sli
 fn size_of(window: &MainWindow) -> (u32, u32) {
     let scale = window.window().scale_factor();
     (
-        ui_callbacks::slider_u32(window.get_viewport_width() * scale),
-        ui_callbacks::slider_u32(window.get_viewport_height() * scale),
+        slider_u32(window.get_viewport_width() * scale),
+        slider_u32(window.get_viewport_height() * scale),
     )
 }
 

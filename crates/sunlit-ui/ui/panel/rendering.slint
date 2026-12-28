@@ -1,0 +1,61 @@
+import { SettingCombo, SettingGroup, Hint } from "../widgets.slint";
+
+export component RenderingGroup inherits SettingGroup {
+    in property <[string]> texture-options;
+    in-out property <int> texture-index;
+    in property <[string]> texture-resolution-options;
+    in-out property <int> texture-resolution-index;
+    in property <[string]> aa-options;
+    in-out property <int> aa-index;
+    in property <string> renderer-info;
+    callback texture-changed();
+    callback texture-resolution-changed();
+    callback msaa-changed();
+
+    title: "Rendering";
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingCombo {
+            label: "Surface";
+            hint: "What the globe shows: the procedural grid under the real Sun, the day map lit everywhere, the night map everywhere, or the two blended across the terminator by the Sun's position.";
+            model: texture-options;
+            current-index <=> root.texture-index;
+            selected => { root.texture-changed(); }
+        }
+
+        SettingCombo {
+            label: "Resolution";
+            hint: "How fine the surface gets: 8192 loads the finest tiles, 4096 the next level, 2048 the base cube alone. Lower costs less memory and takes effect without a restart.";
+            model: texture-resolution-options;
+            current-index <=> root.texture-resolution-index;
+            selected => { root.texture-resolution-changed(); }
+        }
+
+        SettingCombo {
+            label: "Anti-aliasing";
+            hint: "How many samples each pixel is rendered from, which is what smooths the globe's edge and the star sprites.";
+            model: aa-options;
+            current-index <=> root.aa-index;
+            selected => { root.msaa-changed(); }
+        }
+
+        // One line, whatever the adapter calls itself,
+        // with the whole name on hover. Wrapping this
+        // would read better, but a wrapped Text inside
+        // an `if` reports the height of one line
+        // however many it takes, and a scroll area
+        // sized from that cuts the rest off.
+        adapter-line := Text {
+            text: renderer-info;
+            color: #888888;
+            font-size: 11px;
+            overflow: elide;
+            min-width: 0;
+
+            Tooltip {
+                Hint { text: root.renderer-info; }
+            }
+        }
+    }
+}

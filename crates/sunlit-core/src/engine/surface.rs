@@ -27,8 +27,9 @@ use crate::renderer::tiles::CellLevels;
 use crate::renderer::{Renderer, SurfaceLayer};
 use crate::scene::camera::CameraParams;
 
+use super::drag::{DragWatch, Watched};
 use super::loading::{Preparing, TILES_NAMED_AFTER};
-use super::tile_loader::{DragWatch, LoaderConfig, TileLoader, TileReport, View, Watched};
+use super::tile_loader::{LoaderConfig, TileLoader, TileReport, View};
 
 /// How long after its last frame the engine counts as busy, which is how long
 /// the transcoder's pause gate stays closed after one.

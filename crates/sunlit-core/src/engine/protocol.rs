@@ -92,7 +92,7 @@ pub enum EngineCommand {
     /// `SceneParams` or in the digest that decides whether a frame is worth
     /// rendering. Both are read only when a wallpaper is published.
     SetDisplayPlan {
-        mode: crate::display::layout::DisplayMode,
+        mode: sunlit_platform::display::layout::DisplayMode,
         anchor: Option<String>,
     },
     /// The display layout may have moved. A hint and nothing more: it carries
@@ -176,8 +176,8 @@ impl From<String> for ExportError {
     }
 }
 
-impl From<crate::image_file::WriteError> for ExportError {
-    fn from(error: crate::image_file::WriteError) -> Self {
+impl From<sunlit_platform::image_file::WriteError> for ExportError {
+    fn from(error: sunlit_platform::image_file::WriteError) -> Self {
         Self::Failed(error.to_string())
     }
 }
@@ -213,11 +213,11 @@ pub enum EngineEvent {
     /// The monitors this session has, after a hint turned out to be a real
     /// change. Carries the list the engine will plan its next wallpaper with,
     /// so a client showing the layout does not have to query for itself.
-    MonitorsChanged(Vec<crate::display::Monitor>),
+    MonitorsChanged(Vec<sunlit_platform::display::Monitor>),
     /// The auto-refresh is on and waits for this cover, or would if it fell
     /// due now; `None` once it does not. Sent when that changes, the cover
     /// included. Between refreshes it is known only under `WatchCover`.
-    AutoRefreshPaused(Option<crate::cover::Cover>),
+    AutoRefreshPaused(Option<sunlit_platform::cover::Cover>),
     /// Loading-indicator text; empty when nothing is loading.
     Status(String),
     /// The cloud layer's first answer, sent once per engine: `drawn` when the

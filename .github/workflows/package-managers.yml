@@ -93,7 +93,7 @@ jobs:
 
       - name: Write the manifests
         run: |
-          cargo xtask manifests --version "${TAG#v}" --assets assets --out manifests
+          cargo run -p xtask -- manifests --version "${TAG#v}" --assets assets --out manifests
 
       - uses: actions/upload-artifact@v7
         with:
@@ -175,7 +175,7 @@ jobs:
       # Two renders from an empty directory, where the lookup's ./textures
       # cannot answer, one against an empty textures directory: a command that
       # found its textures draws a globe that differs from the grid by far more
-      # than 8 channel steps, TEXTURE_LOOKUP_FLOOR in dist.rs (departure 1 of
+      # than 8 channel steps, TEXTURE_LOOKUP_FLOOR in release/render.rs (departure 1 of
       # the amendment).
       - name: The installed command finds its textures
         env:

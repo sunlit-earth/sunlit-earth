@@ -9,7 +9,7 @@ use sunlit_core::params::SceneParams;
 use sunlit_core::scene::camera::OrbitalCamera;
 
 use crate::groups::FRAME;
-use crate::harness::Harness;
+use crate::harness::{Harness, PACK_TIMEOUT};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{EARTH, day_over};
 use crate::turns::gpu;
@@ -132,7 +132,7 @@ fn a_day_color_moves_the_water_and_leaves_the_land() {
         config.cache_dir = Some(dir.join("cache"));
         config.params = at_fill;
     });
-    harness.wait_for_textures("the day floor and the mask");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the day floor and the mask");
 
     let before = harness.picture(&at_fill, FRAME);
     let after = harness.picture(

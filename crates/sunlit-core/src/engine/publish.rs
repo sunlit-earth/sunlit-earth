@@ -14,12 +14,12 @@ use crossbeam_channel::Sender;
 use tracing::{debug, error, info, warn};
 
 use super::wallpaper_sink::{Frame, JobImages, WallpaperJob};
-use super::{
-    CLOUD_WAIT, Engine, EngineEvent, ExportError, ExportLimit, TILE_WAIT, join_notes, tile_output,
-};
-use crate::display::Monitor;
-use crate::display::layout::{self, Framing, OutputFraming, Rect};
+use super::wanted::tile_output;
+use super::{CLOUD_WAIT, Engine, EngineEvent, ExportError, ExportLimit, TILE_WAIT, join_notes};
 use crate::params::OutputParams;
+use crate::scene::framing::{self, Framing, OutputFraming};
+use sunlit_platform::display::Monitor;
+use sunlit_platform::display::layout::{self, Rect};
 
 /// One render a wallpaper is made of: the framing and the size of a group of
 /// screens, or of the canvas the screens span.
@@ -219,9 +219,11 @@ impl Engine {
         }
 
         let shots = plan.shots.clone();
-        let result = self
-            .render_plan(plan)
-            .and_then(|(job, note)| Ok(join_notes(note, self.wallpaper.publish(&job)?)));
+        let result = self.render_plan(plan).and_then(|(job, note)| {
+            let said = self.wallpaper.publish(&job)?;
+            crate::memory::log_memory_usage("after wallpaper set");
+            Ok(join_notes(note, said))
+        });
         let again = missing && result.is_ok();
         self.report_wallpaper(result);
         if again {
@@ -399,7 +401,7 @@ impl Engine {
         if self.display_mode == layout::DisplayMode::AcrossScreens {
             let bounds = layout::bounds_of(&monitors)
                 .ok_or_else(|| "this session has no screen with any pixels on it".to_owned())?;
-            let derived = layout::canvas_framing(settings, monitors[anchor.index].rect(), bounds);
+            let derived = framing::canvas_framing(settings, monitors[anchor.index].rect(), bounds);
             note = join_notes(note, clamp_note(&derived));
             return Ok(WallpaperPlan {
                 monitors,
@@ -420,7 +422,7 @@ impl Engine {
         let shots: Vec<Shot> = groups
             .iter()
             .map(|group| Shot {
-                framing: layout::screen_framing(settings, group.width, group.height),
+                framing: framing::screen_framing(settings, group.width, group.height),
                 width: group.width,
                 height: group.height,
             })
@@ -594,7 +596,7 @@ impl Engine {
     /// that size, so a render made on request is the picture a wallpaper of
     /// that size would be.
     fn export_framing(&self, width: u32, height: u32) -> OutputFraming {
-        layout::screen_framing(Framing::from(&self.params), width, height)
+        framing::screen_framing(Framing::from(&self.params), width, height)
     }
 
     /// Render an export from the frame just drawn and hand it over.
@@ -619,7 +621,7 @@ impl Engine {
             }
             ExportReply::File { path, reply } => {
                 let written = pixels.and_then(|pixels| {
-                    Ok(crate::image_file::write_png(
+                    Ok(sunlit_platform::image_file::write_png(
                         &path,
                         &pixels,
                         export.width,

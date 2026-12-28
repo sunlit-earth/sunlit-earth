@@ -1,0 +1,205 @@
+import { SettingRow, SettingCheck, SettingGroup } from "../widgets.slint";
+import { CameraPositionSettings, CameraOrientationSettings, FramingSettings } from "../settings.slint";
+
+export component CameraPositionGroup inherits SettingGroup {
+    in-out property <CameraPositionSettings> settings;
+    in property <string> solar-time-label;
+    in property <float> zoom-display-distance;
+    in property <string> eclipse-follow-label;
+    callback camera-frame-toggled();
+    callback edited();
+
+    title: "Camera Position";
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingCheck {
+            text: "Fixed toward the Sun";
+            hint: "Keeps the camera where it is relative to the Sun, so the Earth turns beneath it once a day and the lighting it shows stays the same.";
+            checked <=> root.settings.sun-fixed;
+            toggled => { root.camera-frame-toggled(); }
+        }
+
+        if root.settings.eclipse-follow : Text {
+            text: root.eclipse-follow-label;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        if !root.settings.sun-fixed && !root.settings.eclipse-follow : longitude-slider := SettingRow {
+            label: "Longitude";
+            hint: "The meridian the camera hangs above, which is what turns the globe left and right.";
+            minimum: -180;
+            maximum: 180;
+            value <=> root.settings.longitude;
+            resettable: false;
+            value-text: round(root.settings.longitude) + "°";
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        if root.settings.sun-fixed && !root.settings.eclipse-follow : solar-time-slider := SettingRow {
+            label: "Time of day";
+            hint: "The local solar time beneath the camera, which decides the side of the Earth it faces: 12:00 looks at noon, 00:00 at midnight. The Earth turns beneath it while the time stays.";
+            minimum: 0;
+            maximum: 24;
+            value <=> root.settings.solar-time;
+            resettable: false;
+            value-text: root.solar-time-label;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        if !root.settings.eclipse-follow : latitude-slider := SettingRow {
+            label: "Latitude";
+            hint: "How far north or south of the equator the camera hangs, from one pole to the other.";
+            minimum: -89;
+            maximum: 89;
+            value <=> root.settings.latitude;
+            resettable: false;
+            value-text: round(root.settings.latitude) + "°";
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        zoom-slider := SettingRow {
+            label: "Zoom";
+            hint: "Distance from the Earth's centre in Earth radii, mapped exponentially so both ends of the slider stay useful.";
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.zoom;
+            resettable: false;
+            value-text: round(root.zoom-display-distance * 10) / 10;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+    }
+}
+
+export component CameraOrientationGroup inherits SettingGroup {
+    in-out property <CameraOrientationSettings> settings;
+    in property <CameraOrientationSettings> defaults;
+    callback edited();
+
+    title: "Camera Orientation";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        tilt-slider := SettingRow {
+            label: "Tilt";
+            hint: "Rolls the whole frame around the view axis, tipping the poles away from vertical.";
+            minimum: -180;
+            maximum: 180;
+            value <=> root.settings.tilt;
+            default-value: root.defaults.tilt;
+            value-text: round(root.settings.tilt) + "°";
+            value-width: 35px;
+            changed => {
+                if root.settings.tilt > -5 && root.settings.tilt < 5 {
+                    root.settings.tilt = 0;
+                }
+                root.edited();
+            }
+        }
+
+        yaw-slider := SettingRow {
+            label: "Yaw";
+            hint: "Swings the aim point sideways across the globe, so the camera looks off-centre rather than at the middle.";
+            minimum: -90;
+            maximum: 90;
+            value <=> root.settings.yaw;
+            default-value: root.defaults.yaw;
+            value-text: round(root.settings.yaw) + "°";
+            value-width: 35px;
+            changed => {
+                if root.settings.yaw > -3 && root.settings.yaw < 3 {
+                    root.settings.yaw = 0;
+                }
+                root.edited();
+            }
+        }
+
+        pitch-slider := SettingRow {
+            label: "Pitch";
+            hint: "Swings the aim point up or down across the globe, which is what puts the horizon low in the frame.";
+            minimum: -90;
+            maximum: 90;
+            value <=> root.settings.pitch;
+            default-value: root.defaults.pitch;
+            value-text: round(root.settings.pitch) + "°";
+            value-width: 35px;
+            changed => {
+                if root.settings.pitch > -3 && root.settings.pitch < 3 {
+                    root.settings.pitch = 0;
+                }
+                root.edited();
+            }
+        }
+    }
+}
+
+export component FramingGroup inherits SettingGroup {
+    in-out property <FramingSettings> settings;
+    in property <FramingSettings> defaults;
+    callback edited();
+
+    title: "Framing";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        camera-fov-slider := SettingRow {
+            label: "Field of view";
+            hint: "How wide the Earth lens is, across the short side of the picture: narrow flattens the globe the way a long lens does, wide exaggerates its curvature. The sky behind it has a lens of its own.";
+            minimum: 10.0;
+            maximum: 170.0;
+            value <=> root.settings.fov;
+            default-value: root.defaults.fov;
+            value-text: round(root.settings.fov) + "°";
+            changed => { root.edited(); }
+        }
+
+        offset-x-slider := SettingRow {
+            label: "Offset X";
+            hint: "Slides the finished frame left or right without moving the camera, in halves of the short side of the picture.";
+            minimum: -5.5;
+            maximum: 5.5;
+            value <=> root.settings.offset-x;
+            default-value: root.defaults.offset-x;
+            value-text: round(root.settings.offset-x * 100) / 100;
+            value-width: 35px;
+            changed => {
+                if root.settings.offset-x > -0.05 && root.settings.offset-x < 0.05 {
+                    root.settings.offset-x = 0;
+                }
+                root.edited();
+            }
+        }
+
+        offset-y-slider := SettingRow {
+            label: "Offset Y";
+            hint: "Slides the finished frame up or down without moving the camera, in halves of the short side of the picture.";
+            minimum: -3.0;
+            maximum: 3.0;
+            value <=> root.settings.offset-y;
+            default-value: root.defaults.offset-y;
+            value-text: round(root.settings.offset-y * 100) / 100;
+            value-width: 35px;
+            changed => {
+                if root.settings.offset-y > -0.05 && root.settings.offset-y < 0.05 {
+                    root.settings.offset-y = 0;
+                }
+                root.edited();
+            }
+        }
+    }
+}

@@ -1,6 +1,7 @@
-//! Small helpers shared by the rest of the xtask: clock, byte formatting, and
-//! the environment-variable convention the product crates already follow.
+//! Small helpers shared by the rest of the xtask: clock, byte formatting, shell
+//! quoting, moving a file, and the environment-variable convention the product crates already follow.
 
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use time::OffsetDateTime;
@@ -72,7 +73,7 @@ pub fn format_duration(elapsed: std::time::Duration) -> String {
 }
 
 /// Treat an unset and a blank environment variable the same, matching
-/// `sunlit_core::env_override`.
+/// `sunlit_platform::env_override`.
 pub fn non_blank(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.trim().is_empty())
 }
@@ -103,6 +104,33 @@ pub fn count(n: usize, singular: &str) -> String {
     } else {
         format!("{n} {singular}s")
     }
+}
+
+/// Single-quote a value for `sh`.
+pub fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', r"'\''"))
+}
+
+/// The last component of a path of this host's.
+pub fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_default(|n| n.to_string_lossy().into_owned())
+}
+
+/// Rename, falling back to a copy when the two paths are on different volumes.
+pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
+    let _ = std::fs::remove_file(to);
+    if std::fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    std::fs::copy(from, to).map(|_| ()).map_err(|e| {
+        // A copy that stopped partway leaves a piece of a disk or an ISO where
+        // a whole one belongs, and nothing downstream would tell it apart.
+        let _ = std::fs::remove_file(to);
+        format!("cannot move {} to {}: {e}", from.display(), to.display())
+    })?;
+    let _ = std::fs::remove_file(from);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -175,6 +203,15 @@ mod tests {
         assert_eq!(marker("noise\n", "DRIVE="), None);
         // Noise before the answer does not hide it.
         assert_eq!(marker("DRIVE=\nDRIVE=F", "DRIVE="), Some("F".to_owned()));
+    }
+
+    #[test]
+    fn shell_quoting_survives_an_apostrophe_in_a_path() {
+        assert_eq!(
+            shell_quote("/mnt/c/Users/o'brien"),
+            r"'/mnt/c/Users/o'\''brien'"
+        );
+        assert_eq!(shell_quote("/plain"), "'/plain'");
     }
 
     #[test]

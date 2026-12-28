@@ -40,8 +40,15 @@ pub(crate) fn try_start_engine(config: EngineConfig) -> Result<EngineHandle, Str
     sunlit_core::engine::start(config)
 }
 
-/// How long to wait for the engine to produce something before giving up.
+/// How long to wait for something that has to happen before giving up.
+///
+/// It only ends a case that hangs, so it is far past what any of them needs. A
+/// wait for packs that are still to be built takes [`PACK_TIMEOUT`].
 pub(crate) const TIMEOUT: Duration = Duration::from_mins(1);
+
+/// The same for a wait that lasts until the engine has built packs: a year of
+/// them beside a busy compiler takes over a minute.
+pub(crate) const PACK_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Deterministic test parameters: the procedural grid texture, no MSAA, a
 /// fixed date so the sun does not move between runs.
@@ -95,8 +102,8 @@ pub(crate) fn output_sky_as_setting_for(horizontal: f32, (width, height): (u32, 
 /// where something lands with `scene::sky_lens` needs.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(crate) fn drawn_at(settings: &SceneParams, viewport: glam::Vec2) -> SceneParams {
-    let framing = sunlit_core::display::layout::screen_framing(
-        sunlit_core::display::layout::Framing::from(settings),
+    let framing = sunlit_core::scene::framing::screen_framing(
+        sunlit_core::scene::framing::Framing::from(settings),
         viewport.x.round() as u32,
         viewport.y.round() as u32,
     );
@@ -161,6 +168,25 @@ impl Harness {
     /// scene it sent ahead of them is drawn.
     pub(crate) fn finish_a_tick(&self) {
         self.engine.finish_tick().expect("the engine runs");
+    }
+
+    /// Wait until the engine has acted on everything sent so far and has had a
+    /// few whole iterations more, and leave what it emitted in the queue.
+    ///
+    /// For a case that has to show that something does not happen. Whatever a
+    /// tick publishes, draws or asks the sink is done, and its event queued,
+    /// before the tick is reported finished, so a wrong one cannot come later
+    /// than the look at it. What another thread does has no such order.
+    pub(crate) fn finish_a_few_ticks(&self) {
+        for _ in 0..3 {
+            self.finish_a_tick();
+        }
+    }
+
+    /// The events queued so far and those of a few iterations more.
+    pub(crate) fn events_after_ticks(&self) -> Vec<EngineEvent> {
+        self.finish_a_few_ticks();
+        self.events.try_iter().collect()
     }
 
     /// Wait until the engine has acted on everything sent so far, then throw
@@ -288,13 +314,18 @@ impl Harness {
     /// Block until the textures the current mode needs are loaded, or panic on
     /// timeout. Preview frames arriving in the meantime are discarded.
     pub(crate) fn wait_for_textures(&self, what: &str) {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_textures_within(TIMEOUT, what);
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_textures_within(&self, limit: Duration, what: &str) {
+        let deadline = std::time::Instant::now() + limit;
         while let Ok(event) = self.events.recv_deadline(deadline) {
             if matches!(event, EngineEvent::TexturesReady) {
                 return;
             }
         }
-        panic!("{what}: no TexturesReady within {TIMEOUT:?}");
+        panic!("{what}: no TexturesReady within {limit:?}");
     }
 
     /// Block until an overlay's texture has reached the GPU, by its GPU label.
@@ -304,7 +335,12 @@ impl Harness {
     /// in a frame asks the memory report whether the renderer owns the texture
     /// yet, which is the only thing that answers it.
     pub(crate) fn wait_for_slot_texture(&self, label: &str) {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_slot_texture_within(TIMEOUT, label);
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_slot_texture_within(&self, limit: Duration, label: &str) {
+        let deadline = std::time::Instant::now() + limit;
         while std::time::Instant::now() < deadline {
             let report = self
                 .engine
@@ -315,19 +351,19 @@ impl Harness {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        panic!("the {label} did not arrive within {TIMEOUT:?}");
+        panic!("the {label} did not arrive within {limit:?}");
     }
 
-    /// Drain events already queued and report whether any frame was among them.
-    pub(crate) fn drained_frame(&self, settle: Duration) -> Option<(u32, u32)> {
-        std::thread::sleep(settle);
-        let mut found = None;
-        while let Ok(event) = self.events.try_recv() {
-            if let EngineEvent::PreviewFrame { width, height, .. } = event {
-                found = Some((width, height));
-            }
-        }
-        found
+    /// The size of the last frame among the events of the next few iterations
+    /// and those already queued.
+    pub(crate) fn drained_frame(&self) -> Option<(u32, u32)> {
+        self.events_after_ticks()
+            .into_iter()
+            .rev()
+            .find_map(|event| match event {
+                EngineEvent::PreviewFrame { width, height, .. } => Some((width, height)),
+                _ => None,
+            })
     }
 
     /// Ask for a wallpaper and block until the engine has finished trying.
@@ -338,13 +374,18 @@ impl Harness {
 
     /// Block until the engine has finished a publish attempt.
     pub(crate) fn wait_for_publish(&self) -> Result<String, String> {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_publish_within(TIMEOUT)
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_publish_within(&self, limit: Duration) -> Result<String, String> {
+        let deadline = std::time::Instant::now() + limit;
         while let Ok(event) = self.events.recv_deadline(deadline) {
             if let EngineEvent::WallpaperSet(result) = event {
                 return result;
             }
         }
-        panic!("no publish finished within {TIMEOUT:?}");
+        panic!("no publish finished within {limit:?}");
     }
 
     /// Send a display-change hint and wait until the engine has taken it.
@@ -363,15 +404,23 @@ impl Harness {
         self.engine.send(EngineCommand::Poke);
     }
 
-    /// The next layout the engine announces, or `None` if it announces none.
-    pub(crate) fn next_layout(&self, within: Duration) -> Option<Vec<Monitor>> {
-        let deadline = std::time::Instant::now() + within;
+    /// Block until the engine announces a layout, or panic on timeout.
+    pub(crate) fn next_layout(&self) -> Vec<Monitor> {
+        let deadline = std::time::Instant::now() + TIMEOUT;
         while let Ok(event) = self.events.recv_deadline(deadline) {
             if let EngineEvent::MonitorsChanged(monitors) = event {
-                return Some(monitors);
+                return monitors;
             }
         }
-        None
+        panic!("no layout announced within {TIMEOUT:?}");
+    }
+
+    /// Whether the engine has announced a layout nobody has taken yet, or does
+    /// in its next few iterations.
+    pub(crate) fn announces_a_layout(&self) -> bool {
+        self.events_after_ticks()
+            .iter()
+            .any(|event| matches!(event, EngineEvent::MonitorsChanged(_)))
     }
 }
 

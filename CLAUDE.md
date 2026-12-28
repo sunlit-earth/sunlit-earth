@@ -32,16 +32,18 @@ Public beta, with breaking changes still expected. Every release ships Windows (
 ```bash
 cargo build                        # debug; --release for LTO and stripped
 cargo test                         # everything in the workspace
-cargo unit                         # unit tests only (~1 s): no integration targets, no doc tests
-cargo test -p sunlit-core --test engine    # one integration target; also soak, golden, shading, render_pipeline, bc7
-cargo test -p sunlit-earth --test slint_ui
+cargo unit                         # unit tests and the `logic` targets: no other target, no doc tests
+cargo test -p sunlit-platform      # the platform crate alone: compiles neither wgpu nor naga
+cargo test --test engine           # one target; also logic, soak, golden, render_pipeline, slint_ui
 cargo clippy --all-targets         # pedantic on; not run in CI, so it is on you
 cargo fmt --check                  # CI gate
 cargo app                          # the app; --software-rendering, --quality <tier>, --texture-resolution <w>
 cargo app -- render --output x.png --width 640 --height 360   # headless render, all three OSes
 cargo app -- displays              # the monitors this session has and the plan they come to; --out <dir> renders it
-SUNLIT_EARTH_UPDATE_GOLDEN=1 cargo test -p sunlit-core --test golden   # regenerate goldens for this adapter
+SUNLIT_EARTH_UPDATE_GOLDEN=1 cargo test --test golden   # regenerate goldens for this adapter
 ```
+
+Leave out `-p <crate>` in this checkout: it resolves features for that one package, so cargo compiles and keeps a second copy of every dependency that comes out different. `--test <target>` and `--bin <name>` select without it. CI and the VM builds, which build one thing, use `-p`.
 
 Building the Linux port from Windows goes through WSL, and every WSL build uses `CARGO_TARGET_DIR=$HOME/sunlit-target-<worktree>`, named after the worktree directory (`main` for the main checkout) and reused for every build of that worktree; `~/sunlit-target` belongs to the xtask and nothing else gets a directory. Remove a worktree's directory with the worktree, run `cargo sweep --maxsize 8GB` over the rest at the end of any session that built in WSL, and keep temporary files out of the distribution's home. `sunlit-app`'s build script refuses a directory another platform has claimed. The commands, the cargo-sweep loop and the occasional vhdx compaction are in `docs/building.md` under "Building through WSL"; README has its own shorter note under "Linux from Windows (WSL)".
 
@@ -78,7 +80,7 @@ Things that follow from how it is built:
 ### Release builds
 
 ```bash
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [--verify]
 ```
 
@@ -115,6 +117,8 @@ Follow `docs/releasing.md`, which has what to write and review, and the steps. T
 ## Workspace
 
 ```
+crates/sunlit-platform/  what is asked of the OS and the user's files: displays, wallpaper setters, covering
+                      windows, user_state, env_override. No wgpu, no scene. sunlit-core re-exports it.
 crates/sunlit-core/   headless: engine thread, wgpu renderer, WGSL shaders, scene and astronomy,
                       assets (textures, cloud fetcher, star blob), config, memory. No Slint.
 crates/sunlit-app/    Slint shell: window, tray, IPC, CLI. Package name sunlit-earth.
@@ -130,9 +134,10 @@ docs/                 see the table above
 ## Architecture in brief
 
 - Headless first. The engine runs to completion with no window; the main window is one optional client. Hiding the window removes a client, it does not half-suspend the machinery.
+- The crates depend in one direction: app, core, platform. The core's own code names `sunlit_platform::` directly; the app and the tests reach the same modules through core's re-exports. Log targets follow the crate, so a filter for the wallpaper or the cover probe names `sunlit_platform`.
 - One engine thread (`sunlit_core::engine`) owns the wgpu device, the `Renderer`, the texture mailbox and the schedule. Clients send `EngineCommand`s and receive `EngineEvent`s. The loop blocks on the command channel with a 50 ms timeout, 33 ms while an excursion runs with the preview shown, and asks the injected `Clock` what is due; it never sleeps on wall time. `Clock`, `CloudSource` and `WallpaperSink` are injected, which is what makes the soak test and the fixture-driven engine tests possible.
-- `SceneParams` is the single description of what to draw. Exactly two translation points: `ui_callbacks::read_params_from_window` / `apply_params_to_window` in the app, and `renderer::render_pass::write_uniforms` in core. Its fields of view and pan are measured on the picture's short edge; `display::layout::output_framing` turns them into one output's `OutputParams`, which is all `write_uniforms` and the renderer take. `ParamsDigest` is the quantized dirty check; `time` is not in it, the derived sun direction is compared separately.
-- Adding a shader parameter is fourteen edits in seven files: the field in its group's settings struct in `main.slint` and its `SettingRow` with `default-value`; `scene_settings` and `read_params_from_window`; the `AppConfig` field and its default; in `params.rs` the `SceneParams` field, `from_config`, `write_to_config` and one line of the `scene_digest!` list; one line of `uniforms.rs`'s `uniform_block!` list; `write_uniforms`; and in `sphere.wgsl` the `Uniforms` field with its offset comment and the use. Those two macro lists carry the rest: a `SceneParams` field in no `scene_digest!` group does not compile, and `ParamsDigest`, `digest()` and the mutation table the tests walk are all generated from that one entry.
+- `SceneParams` is the single description of what to draw. Exactly two translation points: `window_bridge::read_params_from_window` / `apply_params_to_window` in the app, and `renderer::render_pass::write_uniforms` in core. Its fields of view and pan are measured on the picture's short edge; `scene::framing::output_framing` turns them into one output's `OutputParams`, which is all `write_uniforms` and the renderer take. `ParamsDigest` is the quantized dirty check; `time` is not in it, the derived sun direction is compared separately.
+- Adding a shader parameter is fourteen edits in nine files: the field in its group's settings struct in `settings.slint` and its `SettingRow` with `default-value` in the group's file under `ui/panel/`; `scene_settings` and `read_params_from_window`; the `AppConfig` field and its default; in `params.rs` the `SceneParams` field, `from_config`, `write_to_config` and one line of the `scene_digest!` list; one line of `uniforms.rs`'s `uniform_block!` list; `write_uniforms`; and in `shaders/common.wgsl` the `Uniforms` field with its offset comment, and the use in the section that draws with it. Those two macro lists carry the rest: a `SceneParams` field in no `scene_digest!` group does not compile, and `ParamsDigest`, `digest()` and the mutation table the tests walk are all generated from that one entry.
 - A setting that is not a shader parameter gets its own `EngineCommand` and callback and stays out of `SceneParams`: `texture_resolution` through `SetTextureResolution`, and the display mode and anchor screen through `SetDisplayPlan`. Playback is not a setting at all: the preview's excursion from the time setting travels through `Excursion` and is never saved.
 - Texture slots: grid 0, then one per file-backed path in order (Moon 1, Milky Way 2), clouds last. `SlotLayout` is the one place that says so. The cube surface (the day floors, every month's on a GPU and the month in force's and the month ahead's on a CPU adapter, the night floor, the water mask, and the tile array and page table that refine the floors, `renderer::tiles`) is one unit beside the slots, `renderer::surface::SurfaceSet`, made resident from the tile packs on the engine thread.
 - Preview frames cross to the UI as RGBA pixel buffers through a latest-value mailbox, never as shared GPU textures. Slint has no wgpu feature and shares no device.
@@ -146,20 +151,20 @@ docs/                 see the table above
 - `unsafe_code = "deny"` workspace-wide. FFI call sites carry a scoped `#[allow(unsafe_code)]` and a `// SAFETY:` comment; follow that pattern for any new FFI.
 - Slint is `~1.19` with no wgpu feature.
 - One wgpu instance per process, ever: `wgpu_init::instance()`, enforced by `clippy.toml`'s `disallowed-methods`. Dropping the last instance `dlclose`s the Vulkan loader under Mesa's TLS destructors and kills the next thread to exit.
-- One GPU device is made at a time in tests: shader tests share a `LazyLock<Mutex<GpuContext>>`, the soak target holds `GPU_SERIAL` for the lifetime of its engine, and the golden target serializes on its own shared `EngineHandle` mutex. The engine target runs up to eight engines side by side, and one on macOS: a case takes `gpu()` or `shared_gpu()` first, and every engine starts through `harness::start_engine`.
-- WGSL `vec3<f32>` is 16-byte aligned: every `[f32; 3]` in `Uniforms` is followed by `_pad: f32`. `uniforms.rs` declares the block once as a list of Rust type and WGSL type, asserts the struct size at compile time, and has unit tests that parse `sphere.wgsl` and compare the two field lists name for name and offset for offset, so a field added on one side alone fails, a field appended into the trailing padding included.
+- One GPU device is made at a time in tests: a case of the `render_pipeline` target takes that target's one turn (`common::take_turn`) and holds it to its end, the soak target holds `GPU_SERIAL` for the lifetime of its engine, and the golden target serializes on its own shared `EngineHandle` mutex. The engine target runs up to eight engines side by side, and one on macOS: a case takes `gpu()` or `shared_gpu()` first, and every engine starts through `harness::start_engine`.
+- WGSL `vec3<f32>` is 16-byte aligned: every `[f32; 3]` in `Uniforms` is followed by `_pad: f32`. `uniforms.rs` declares the block once as a list of Rust type and WGSL type, asserts the struct size at compile time, and has a unit test that compares it with the block naga reads from the shader, name for name, type for type and offset for offset, so a field added on one side alone fails, a field appended into the trailing padding included.
 - The preview renders at the panel's physical size, capped in width by the quality tier; the window sends a new size only once it has settled. It is framed for the anchor screen, the screen's rectangle as tall as the frame, and every export is framed as a screen of its size. Zoom is normalized 0 to 1 through `zoom_to_distance` / `distance_to_zoom` in `scene/camera.rs`.
-- Every `SUNLIT_EARTH_*` variable that carries a value goes through `sunlit_core::env_override`, which treats blank as unset. The xtask and the e2e harness read theirs directly under the same rule. The tables are in `docs/architecture.md` under "Environment knobs".
+- Every `SUNLIT_EARTH_*` variable that carries a value goes through `sunlit_platform::env_override`, which treats blank as unset. The xtask and the e2e harness read theirs directly under the same rule. The tables are in `docs/architecture.md` under "Environment knobs".
 - Changing an `AppConfig` default that existing users should follow, renaming a key or changing its type takes a step in `config/migrate.rs`, with `change_default` or `override_value` for a default; `docs/architecture.md` has the rule.
 - CI sets `RUSTFLAGS: "-D warnings"`; a warning is a build failure there. LF line endings everywhere.
 
 ## Testing conventions
 
 - Test behavior, not constants: changing a preset or a default must not break a test.
-- Prefer the crate's `tests/` folder for new tests. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
-- Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`.
+- Prefer the crate's `tests/` folder for new tests. Plain logic goes into the `logic` target of `sunlit-platform`, `sunlit-core` or `sunlit-earth`, which needs no GPU, engine, window or file and which `cargo unit` runs. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
+- Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`. The xtask is the exception: it is a binary without a library, so all its tests stay in `src/`.
 - When an inline test module grows past about 200 lines, move it to a sibling file: `foo.rs` keeps `#[cfg(test)] mod tests;` and the tests go to `foo/tests.rs`, or to `tests.rs` beside a `mod.rs`. It still reaches private items there.
-- No test resolves user state: `sunlit_core::user_state` panics in a process that has not claimed it, and only `main` claims. A test that wants to see a write holds `scratch_for_this_thread`, and a spawned binary goes through `app_command()`; `docs/testing.md` has the rule under "User state".
+- No test resolves user state: `sunlit_platform::user_state` panics in a process that has not claimed it, and only `main` claims. A test that wants to see a write holds `scratch_for_this_thread`, and a spawned binary goes through `app_command()`; `docs/testing.md` has the rule under "User state".
 - Float comparisons use `approx::assert_relative_eq!`. GPU tests assert invariants (monotonicity, bounds, visibility), not exact pixels.
 - Golden images run on the software adapter with per-adapter references under `tests/golden/<adapter>/`, listed in `GENERATED_ADAPTERS`; tolerance is a mean channel difference under 2/255 with at most 1% of pixels off by more than 24. A missing case fails; a companion test keeps every pair of references distinguishable.
 - A test that needs the real assets (the cube faces, the Moon, the Milky Way) checks that they are not LFS pointers (by size for the Moon and the Milky Way, by pointer prefix for the cube faces), and skips with a printed reason without them. Everything else uses generated fixtures.
@@ -170,6 +175,6 @@ docs/                 see the table above
 
 - Run `cargo test` and `cargo clippy --all-targets` after making changes.
 - Do not commit or push without explicit user approval, and wait for confirmation that a change works before committing.
-- `README.md` and `CHANGELOG.md` are edited only with the user's explicit permission. Anything that would have gone in README goes in `docs/` instead.
+- The root `README.md` and `CHANGELOG.md` are edited only with the user's explicit permission. Anything that would have gone in that README goes in `docs/` instead. The READMEs of the crates are updated with the code, like any other document.
 - Git worktrees go in `.worktrees/` at the repo root.
 - When implementing a feature, update `docs/roadmap.md` and whichever of the documents above describes the area; measurements and reasoning go there, not here.

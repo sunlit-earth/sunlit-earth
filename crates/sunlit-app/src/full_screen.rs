@@ -26,7 +26,7 @@ pub fn wire(window: &MainWindow) {
     let window_weak = window.as_weak();
     window.on_full_screen_entering(move || {
         if let Some(win) = window_weak.upgrade() {
-            crate::menu::save_geometry(&win);
+            crate::geometry::save_geometry(&win);
         }
     });
 

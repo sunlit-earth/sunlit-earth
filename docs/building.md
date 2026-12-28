@@ -88,6 +88,10 @@ cargo app -- --texture-resolution 2048    # override texture width for this run
 cargo app -- render --output earth.png --width 1920 --height 1080
 ```
 
+In a development checkout, select with `--bin <name>` or `--test <target>` and leave out `-p <crate>`. Cargo resolves features for the packages a command selects, so `-p` gives some dependencies another feature set than a plain `cargo build` or `cargo test` does, and compiles and keeps a second copy of them. The aliases follow the same rule.
+
+Dependencies are compiled with `opt-level = 2` in debug builds, because rendering and image decoding are too slow without it. Proc macros and build tools gain nothing from that, so `[profile.dev.package]` in the root `Cargo.toml` turns it off for the ones that are expensive to compile. They are named one by one because `package."*"` outranks `build-override`. A name that matches nothing in `Cargo.lock` makes cargo print a warning; remove the line then. Before adding a name, check with `cargo tree -i <name> -e normal,no-proc-macro --target all` that nothing uses it at runtime, with `<name>@<version>` where the lockfile holds several versions. For `syn@3`, `quote` and `proc-macro2` that command shows `zvariant_utils` on Linux, which links them for the zbus macros and calls them only while those expand.
+
 See [usage.md](usage.md) for launch flags and display diagnostics. The normal build uses committed assets and does not require the asset preparation tools.
 
 ## Developer tooling
@@ -99,7 +103,7 @@ cargo xtask vm doctor
 cargo xtask vm setup
 cargo xtask vm build-image <image>
 cargo xtask e2e --target <host|windows|linux> [--keep] [--desktop <kde|gnome|xfce|cinnamon>] [--screens <n>]
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [--verify]
 ```
 

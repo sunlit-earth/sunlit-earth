@@ -4,8 +4,8 @@
 //! toward the surface, a per-channel transmission along it, the hue that comes
 //! out the far side, and how far the Sun's disk is still drawn where the path
 //! carries almost nothing. `limb_transmission_km` and `limb_disk_amplitude` in
-//! `sphere.wgsl` mirror the same two curves per fragment, and
-//! `tests/render_pipeline.rs` is what keeps the two spellings agreeing.
+//! `limb.wgsl` mirror the same two curves per fragment, and
+//! `tests/render_pipeline/` is what keeps the two spellings agreeing.
 
 use glam::Vec3;
 
@@ -42,7 +42,7 @@ pub(crate) fn limb_air_mass(height_km: f32, reddening: f32) -> f32 {
 
 /// What that path leaves of the light, per channel.
 ///
-/// Mirrored by `limb_transmission_km` in `sphere.wgsl`, which is what colors
+/// Mirrored by `limb_transmission_km` in `limb.wgsl`, which is what colors
 /// the Sun's disk per fragment and the Rayleigh shell's forward lobe; this
 /// spelling is what the CPU integrates over the visible disk. `reddening` zero
 /// is the white Sun that knows nothing about the band.
@@ -71,7 +71,7 @@ pub(crate) fn limb_hue(height_km: f32, reddening: f32) -> Vec3 {
 /// A tenth of the Sun is still a blinding source, so the disk clips at full
 /// brightness wherever the green channel carries more than 2.5 percent, about
 /// nine kilometers, and fades out below that instead of being cut where the
-/// painted globe begins. Mirrored by `limb_disk_amplitude` in `sphere.wgsl`.
+/// painted globe begins. Mirrored by `limb_disk_amplitude` in `limb.wgsl`.
 #[must_use]
 pub fn limb_disk_amplitude(green_transmission: f32) -> f32 {
     (green_transmission * DISK_FADE_GAIN).clamp(0.0, 1.0).sqrt()

@@ -14,8 +14,14 @@ mod commands;
 mod guest;
 mod host;
 mod provider;
+mod release;
 mod runner;
+#[cfg(test)]
+mod script_syntax;
+mod session;
 mod store;
+#[cfg(test)]
+mod test_support;
 mod util;
 
 use std::process::ExitCode;
@@ -30,6 +36,7 @@ use crate::host::facts;
 use crate::provider::desktop::{Desktop, SessionType};
 use crate::provider::target::{HostOs, Image};
 use crate::runner::RealRunner;
+use crate::session::request::BootRequest;
 
 #[derive(Parser)]
 #[command(
@@ -78,10 +85,6 @@ enum Command {
         /// Skip the boot that runs the binary in the desktop image.
         #[arg(long)]
         no_verify: bool,
-        /// Download and compile everything, restoring nothing from an earlier
-        /// build in this image and saving nothing for the next one.
-        #[arg(long)]
-        no_cache: bool,
         /// Build even though an image's evaluation licence has expired.
         #[arg(long)]
         allow_expired_image: bool,
@@ -221,9 +224,6 @@ enum VmCommand {
         /// Only the cached installation media.
         #[arg(long)]
         iso: bool,
-        /// Only the build cache an earlier `dist` left on this host.
-        #[arg(long)]
-        cache: bool,
         /// Do not ask.
         #[arg(short, long)]
         force: bool,
@@ -245,8 +245,8 @@ struct SessionArgs {
 }
 
 impl SessionArgs {
-    fn with_screens(self, screens: u16) -> vm::BootRequest {
-        vm::BootRequest {
+    fn with_screens(self, screens: u16) -> BootRequest {
+        BootRequest {
             desktop: self.desktop,
             session_type: self.session_type,
             screens,
@@ -279,10 +279,6 @@ impl From<TeardownImage> for teardown::Selection {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one match arm per subcommand, and splitting the dispatch would only move it"
-)]
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let runner = RealRunner;
@@ -305,7 +301,6 @@ fn main() -> ExitCode {
             target,
             keep,
             no_verify,
-            no_cache,
             allow_expired_image,
             allow_dirty,
         } => dist::run(
@@ -314,7 +309,6 @@ fn main() -> ExitCode {
                 which: target,
                 keep,
                 verify: !no_verify,
-                cache: !no_cache,
                 allow_expired: allow_expired_image,
                 allow_dirty,
             },
@@ -370,12 +364,11 @@ fn main() -> ExitCode {
                 vm,
                 image_only,
                 iso,
-                cache,
                 force,
             } => vm::purge(
                 &runner,
                 image.into(),
-                teardown::Scope::from_flags(vm, image_only, iso, cache),
+                teardown::Scope::from_flags(vm, image_only, iso),
                 force,
             ),
         },
@@ -466,6 +459,7 @@ fn wsl_ready(runner: &dyn runner::Runner, windows: &facts::WindowsFacts) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::release::platform::Platform;
     use clap::CommandFactory;
 
     /// The two teardowns take their own enum, because `all` is not an image and
@@ -497,19 +491,84 @@ mod tests {
         assert_eq!(named.len(), Image::ALL.len() + 1);
     }
 
+    /// Whether code names the `commands` module, in a path or in an import,
+    /// grouped and renamed ones included.
+    fn takes_from_the_commands(code: &str) -> bool {
+        code.contains("commands::")
+            || code
+                .split(';')
+                .filter_map(|statement| statement.rsplit_once("use "))
+                .any(|(_, import)| {
+                    import
+                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .any(|name| name == "commands")
+                })
+    }
+
+    #[test]
+    fn an_import_from_the_commands_is_seen_however_it_is_written() {
+        for code in [
+            "use crate::commands;",
+            "use crate::{\n    commands as cmds,\n    store,\n};",
+            "use super::super::commands as cmds;",
+            "fn f() { crate::commands::vm::boot() }",
+        ] {
+            assert!(takes_from_the_commands(code), "{code}");
+        }
+        assert!(!takes_from_the_commands(
+            "use crate::store;\nfn f() { let commands = 1; }"
+        ));
+    }
+
+    /// The commands are built on the other modules and never the reverse. An
+    /// import the wrong way compiles like any other, so this reads the sources,
+    /// tests included.
+    #[test]
+    fn nothing_the_commands_are_built_on_imports_from_them() {
+        fn sources(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).expect("a source directory") {
+                let path = entry.expect("a directory entry").path();
+                if path.is_dir() {
+                    sources(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
+            }
+        }
+        let src = store::repo_root().join("crates").join("xtask").join("src");
+        for module in ["guest", "host", "provider", "release", "session", "store"] {
+            let mut files = Vec::new();
+            sources(&src.join(module), &mut files);
+            assert!(!files.is_empty(), "{module} has no sources");
+            for file in files {
+                let text = std::fs::read_to_string(&file).expect("a source file");
+                let code: String = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .flat_map(|line| [line, "\n"])
+                    .collect();
+                assert!(
+                    !takes_from_the_commands(&code),
+                    "{} takes something from the commands",
+                    file.display()
+                );
+            }
+        }
+    }
+
     /// A flag nobody documented is a flag nobody finds. Both documents spell
     /// `dist` out in one line, and the line has to be the command as it is:
     /// `--allow-expired-image` was in neither until this test asked.
     #[test]
     fn the_docs_spell_out_every_flag_dist_takes() {
-        let _ = check_usage_lines("dist", 5, &["CLAUDE.md", "docs/vm-setup.md"]);
+        let _ = check_usage_lines("dist", 4, &["CLAUDE.md", "docs/vm-setup.md"]);
     }
 
     /// The same rule for the command the release runners drive.
     #[test]
     fn the_docs_spell_out_every_flag_bundle_takes() {
         let usage = check_usage_lines("bundle", 4, &["CLAUDE.md"]);
-        for platform in <bundle::Platform as clap::ValueEnum>::value_variants() {
+        for platform in <Platform as clap::ValueEnum>::value_variants() {
             let slug = platform.slug();
             assert!(
                 usage.contains(slug),

@@ -1,0 +1,84 @@
+import { SpinBox } from "std-widgets.slint";
+import { SettingRow, SettingCheck, SettingGroup, Hint } from "../widgets.slint";
+import { DateTimeSettings } from "../settings.slint";
+
+export component DateTimeGroup inherits SettingGroup {
+    in-out property <DateTimeSettings> settings;
+    in property <DateTimeSettings> defaults;
+    in property <string> hour-label;
+    in property <string> day-label;
+    in property <int> max-day-of-year;
+    callback datetime-override-toggled();
+    callback datetime-edited();
+    callback edited();
+
+    title: "Date / Time";
+    modified: root.settings.use-custom;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingCheck {
+            text: "Override date/time";
+            hint: "Render a chosen instant instead of the passing one, which freezes the Sun, the Moon and the stars where they were, and stops the Earth turning under a camera fixed toward the Sun. The wallpaper keeps this time while the preview plays.";
+            checked <=> root.settings.use-custom;
+            toggled => { root.datetime-override-toggled(); }
+        }
+
+        if root.settings.use-custom :
+        VerticalLayout {
+            spacing: 4px;
+
+            custom-hour-slider := SettingRow {
+                label: "Time";
+                hint: "Time of day in the zone shown, which is what decides the longitude the Sun stands over, and so the side of the Earth a camera fixed toward the Sun looks at.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 23.99;
+                value <=> root.settings.hour;
+                resettable: false;
+                value-text: root.hour-label;
+                value-width: 80px;
+                changed => { root.datetime-edited(); }
+            }
+
+            custom-day-slider := SettingRow {
+                label: "Day";
+                hint: "Day of the year, which is what decides the Sun's declination and so the season the terminator shows.";
+                indent: 8px;
+                minimum: 1.0;
+                maximum: root.max-day-of-year;
+                value <=> root.settings.day-of-year;
+                resettable: false;
+                value-text: root.day-label;
+                value-width: 80px;
+                changed => { root.datetime-edited(); }
+            }
+
+            HorizontalLayout {
+                spacing: 4px;
+                padding-left: 8px;
+
+                Text {
+                    text: "Year";
+                    width: 88px - 8px;
+                    vertical-alignment: center;
+                }
+
+                year-spinbox := SpinBox {
+                    minimum: 1900;
+                    maximum: 2100;
+                    value <=> root.settings.year;
+                    horizontal-stretch: 1;
+                    edited => { root.datetime-edited(); }
+                    Tooltip {
+                        Hint { text: "Which year that day belongs to, from 1900 to 2100. The Sun barely notices; the Moon and the planets do."; }
+                    }
+                }
+            }
+        }
+    }
+}

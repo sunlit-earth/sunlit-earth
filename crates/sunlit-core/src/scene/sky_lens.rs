@@ -15,7 +15,24 @@ use std::f32::consts::PI;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
-use crate::display::layout::{SKY_FOV_MAX, SKY_FOV_MIN};
+/// The widest sky the shader will accept, and the narrowest.
+///
+/// `sky_lens.wgsl` clamps `sky_fov` to this range before taking the lens radius,
+/// so a derived value outside it is a value the shader silently will not honor
+/// and the derivation has to say so instead.
+///
+/// Neither end is the slider's. The slider means the short edge; this bounds
+/// the horizontal value an output derives from it. A wide output or a span
+/// derives a wider one, and what bounds that is the stereographic lens going
+/// singular at 360 rather than anything happening at 180. What is linear in
+/// output pixels is `tan(sky_fov / 4)`, so the derived angle self-limits as
+/// the output widens, and 330 clears a seven-wide span at the widest slider
+/// position. A narrow output derives a narrower one, down to 7.5 degrees for
+/// the narrowest slider position on a 1:4 preview, so the lower end's only job
+/// is keeping the tangent off zero. `docs/rendering.md` carries the measured
+/// widths.
+pub(crate) const SKY_FOV_MIN: f32 = 1.0;
+pub(crate) const SKY_FOV_MAX: f32 = 330.0;
 
 /// Smallest radius either half-degree body is drawn at, in pixels at 1080p.
 ///
@@ -46,7 +63,7 @@ pub struct ScreenCircle {
 /// A direction `theta` from the view axis lands at `tan(theta / 2)`, and the
 /// frame's horizontal edge is `sky_fov / 2` from the axis, so this is the
 /// divisor that puts that edge at NDC 1. Mirrors `sky_lens_edge_radius` in
-/// `sphere.wgsl`, clamp included. `sky_fov_deg` is an output's horizontal
+/// `sky_lens.wgsl`, clamp included. `sky_fov_deg` is an output's horizontal
 /// lens, which a wide output or a span derives wider than the slider goes and a
 /// narrow one narrower, which is why the bounds are the layout's own.
 pub fn sky_lens_edge_radius(sky_fov_deg: f32) -> f32 {
@@ -125,7 +142,7 @@ pub fn globe_screen_circle(
 /// The view-space direction a framebuffer position looks along.
 ///
 /// The analytic inverse of [`sky_lens_disc`] at a zero half-angle, and the same
-/// inversion `sky_lens_direction` performs in `sphere.wgsl`. Refraction is the
+/// inversion `sky_lens_direction` performs in `sky_lens.wgsl`. Refraction is the
 /// one thing that needs it here: the lift is a distance on screen, and the
 /// honest way to turn it back into a direction is the lens itself rather than a
 /// second linearization of it.
@@ -157,92 +174,4 @@ fn ndc_to_pixels(ndc: Vec2, viewport: Vec2) -> Vec2 {
         f32::midpoint(ndc.x, 1.0) * viewport.x,
         (1.0 - ndc.y) * 0.5 * viewport.y,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use approx::assert_relative_eq;
-
-    use super::*;
-
-    #[test]
-    fn a_cone_around_the_view_axis_images_as_a_disc_on_the_center() {
-        let viewport = Vec2::new(800.0, 400.0);
-        let disc = sky_lens_disc(
-            Vec3::NEG_Z,
-            10.0_f32.to_radians(),
-            140.0,
-            Vec2::ZERO,
-            viewport,
-        )
-        .expect("a cone about the view axis has a finite image");
-        assert_relative_eq!(disc.center.x, 400.0, epsilon = 1e-3);
-        assert_relative_eq!(disc.center.y, 200.0, epsilon = 1e-3);
-        assert!(disc.radius > 0.0);
-    }
-
-    #[test]
-    fn a_cone_reaching_the_antipode_has_no_finite_image() {
-        assert!(
-            sky_lens_disc(
-                Vec3::Z,
-                10.0_f32.to_radians(),
-                140.0,
-                Vec2::ZERO,
-                Vec2::new(800.0, 400.0),
-            )
-            .is_none()
-        );
-    }
-
-    #[test]
-    fn the_imaged_disc_is_the_same_size_along_both_screen_axes() {
-        let viewport = Vec2::new(1600.0, 400.0);
-        let half_angle = 0.267_f32.to_radians();
-        let tilt = 25.0_f32.to_radians();
-        let horizontal = sky_lens_disc(
-            Vec3::new(tilt.sin(), 0.0, -tilt.cos()),
-            half_angle,
-            140.0,
-            Vec2::ZERO,
-            viewport,
-        )
-        .expect("finite image");
-        let vertical = sky_lens_disc(
-            Vec3::new(0.0, tilt.sin(), -tilt.cos()),
-            half_angle,
-            140.0,
-            Vec2::ZERO,
-            viewport,
-        )
-        .expect("finite image");
-        assert_relative_eq!(horizontal.radius, vertical.radius, epsilon = 1e-5);
-    }
-
-    #[test]
-    fn a_pan_moves_the_imaged_disc_by_exactly_the_pan() {
-        let viewport = Vec2::new(800.0, 400.0);
-        let tilt = 25.0_f32.to_radians();
-        let direction = Vec3::new(tilt.sin(), 0.0, -tilt.cos());
-        let pan = Vec2::new(0.35, -0.2);
-        let disc = |offset| {
-            sky_lens_disc(direction, 0.267_f32.to_radians(), 140.0, offset, viewport)
-                .expect("finite image")
-        };
-        let centered = disc(Vec2::ZERO);
-        let panned = disc(pan);
-        // NDC y runs up and pixel y runs down, which is the whole reason the
-        // sign of this is worth a test.
-        assert_relative_eq!(
-            panned.center.x - centered.center.x,
-            pan.x * 0.5 * viewport.x,
-            epsilon = 1e-3
-        );
-        assert_relative_eq!(
-            panned.center.y - centered.center.y,
-            -pan.y * 0.5 * viewport.y,
-            epsilon = 1e-3
-        );
-        assert_relative_eq!(panned.radius, centered.radius, epsilon = 1e-5);
-    }
 }

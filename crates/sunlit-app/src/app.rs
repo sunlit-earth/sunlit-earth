@@ -18,12 +18,14 @@ use sunlit_core::renderer;
 
 use crate::MainWindow;
 use crate::cli::{Cli, Commands, Mode, TrayStart};
+use crate::combo::{ComboIndices, set_combobox_indices};
 use crate::displays;
-use crate::engine_client::{self, EngineLink};
+use crate::engine_client::EngineLink;
 use crate::headless::{run_displays, run_render};
 use crate::logging::init_logging;
 use crate::startup::{effective_texture_resolution, engine_config, quality_tier};
 use crate::ui_callbacks;
+use crate::{auto_refresh, camera_callbacks, window_bridge};
 
 /// The app id a Wayland compositor matches the window to its desktop entry by.
 ///
@@ -38,15 +40,6 @@ const APP_ID: &str = "sunlit-earth";
 /// second placement on macOS leaves the window where it was created.
 const WINDOW_HANDLE_POLL: Duration = Duration::from_millis(50);
 const WINDOW_HANDLE_ATTEMPTS: u32 = 100;
-
-/// How long the auto-refresh interval must sit still before it is written.
-///
-/// A drag is written when the handle is released, and the keyboard's arrows,
-/// Home and End release too. What has no release at all is the accessibility
-/// action a screen reader drives, which every Slint style routes straight to
-/// `changed`, so without this the value would reach the engine and never reach
-/// the disk.
-const AUTO_REFRESH_SAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// Parse the command line, install logging, and run whichever mode was asked
 /// for.
@@ -189,7 +182,7 @@ fn older_version_running(tray_start: TrayStart, why: &str) {
         error!("the window that says so could not be shown: {e}");
         return;
     }
-    crate::ipc::signal("older_version_notice");
+    crate::signals::signal("older_version_notice");
     if let Err(e) = slint::run_event_loop() {
         error!("the event loop failed: {e}");
     }
@@ -231,11 +224,11 @@ fn init_ui(
     displays::apply_models_to_window(window, &monitors);
     displays::apply_diagram_to_window(window, &monitors, config.anchor().as_deref());
 
-    ui_callbacks::register_color_text(window);
-    ui_callbacks::apply_config_to_window(window, config);
-    ui_callbacks::set_combobox_indices(
+    window_bridge::register_color_text(window);
+    window_bridge::apply_config_to_window(window, config);
+    set_combobox_indices(
         &window.as_weak(),
-        ui_callbacks::ComboIndices::of(
+        ComboIndices::of(
             config,
             link.aa_counts(),
             texture_resolution,
@@ -244,92 +237,12 @@ fn init_ui(
     );
 
     ui_callbacks::register_change_callbacks(window, link);
-    ui_callbacks::register_mouse_callbacks(window, link);
+    camera_callbacks::register_mouse_callbacks(window, link);
     crate::time_bar::register(window, link);
     ui_callbacks::register_action_callbacks(window, link, screens);
     ui_callbacks::register_display_callbacks(window, link, screens);
     crate::export::register(window, link, screens);
     crate::update::start(window, config.update_check_enabled);
-}
-
-/// Wire the auto-refresh controls to the engine's scheduler and the tray mark.
-///
-/// Two callbacks, because the interval slider reports every pixel of a drag:
-/// the schedule follows the handle, and the config file is written once, when
-/// the change is settled. A change that never settles because nothing released
-/// the handle is written by [`AUTO_REFRESH_SAVE_DELAY`]'s timer instead, since
-/// closing the window saves the geometry and not the settings.
-fn register_auto_refresh_callback(
-    window: &MainWindow,
-    link: &EngineLink,
-    config: &AppConfig,
-    tray: Option<std::rc::Rc<crate::TrayIcon>>,
-) {
-    let save_timer = std::rc::Rc::new(slint::Timer::default());
-
-    let window_weak = window.as_weak();
-    let engine = link.clone();
-    let prev_enabled = std::cell::Cell::new(config.auto_refresh_enabled);
-    let settled = std::rc::Rc::clone(&save_timer);
-    window.on_auto_refresh_changed(move || {
-        let Some(win) = window_weak.upgrade() else {
-            return;
-        };
-        let enabled = win.get_auto_refresh_enabled();
-        let was_enabled = prev_enabled.replace(enabled);
-
-        // Keep the tray's mark in step with the main window.
-        if let Some(tray) = tray.as_ref() {
-            crate::tray::follow_auto_refresh(tray, enabled);
-        }
-
-        send_auto_refresh(&engine, &win);
-
-        if enabled && !was_enabled {
-            info!("auto-refresh: immediate refresh on enable");
-            engine.push_params(&win);
-            engine.send(EngineCommand::RenderWallpaperNow);
-        }
-
-        // What this writes covers anything the timer below was still holding.
-        settled.stop();
-        config::save_config(&ui_callbacks::read_config_from_window(&win, &engine));
-    });
-
-    let window_weak = window.as_weak();
-    let engine = link.clone();
-    window.on_auto_refresh_interval_moved(move || {
-        let Some(win) = window_weak.upgrade() else {
-            return;
-        };
-        send_auto_refresh(&engine, &win);
-
-        let deferred_window = window_weak.clone();
-        let deferred_engine = engine.clone();
-        save_timer.start(
-            slint::TimerMode::SingleShot,
-            AUTO_REFRESH_SAVE_DELAY,
-            move || {
-                if let Some(win) = deferred_window.upgrade() {
-                    config::save_config(&ui_callbacks::read_config_from_window(
-                        &win,
-                        &deferred_engine,
-                    ));
-                }
-            },
-        );
-    });
-}
-
-/// Tell the engine what the auto-refresh controls now say.
-fn send_auto_refresh(engine: &EngineLink, window: &MainWindow) {
-    let interval_minutes = u64::from(ui_callbacks::slider_u32(
-        window.get_auto_refresh_interval().max(1.0),
-    ));
-    engine.send(EngineCommand::SetAutoRefresh {
-        enabled: window.get_auto_refresh_enabled(),
-        interval: Duration::from_mins(interval_minutes),
-    });
 }
 
 /// Run the windowed or tray-mode application.
@@ -460,7 +373,7 @@ fn run_app(cli: Cli, config: &AppConfig, instance: Option<Instance>) -> ExitCode
 
     // The engine started from the config; push once more so anything the UI
     // clamped on the way in (day-of-year, year index) reaches it too.
-    link.push_params(&window);
+    crate::time_bar::push_params(&window, &link);
 
     let viewport_timer = crate::viewport::wire(&window, &link, quality_tier(&cli, config));
     let startup_refresh_timer = start_startup_refresh_timer(&link, first_refresh);
@@ -552,7 +465,7 @@ fn start_engine(
     let startup_refresh_done = Arc::new(AtomicBool::new(!auto_refresh_at_startup));
     let refresh_flag = Arc::clone(&startup_refresh_done);
     let (refresh_tx, refresh_rx) = crossbeam_channel::bounded::<()>(1);
-    let on_event = engine_client::event_forwarder(window, screens, move || {
+    let on_event = crate::events::event_forwarder(window, screens, move || {
         if !refresh_flag.swap(true, Ordering::SeqCst) {
             let _ = refresh_tx.try_send(());
         }
@@ -635,7 +548,7 @@ fn install_tray_and_geometry(
     } else {
         None
     };
-    register_auto_refresh_callback(window, link, config, tray.clone());
+    auto_refresh::register_auto_refresh_callback(window, link, config, tray.clone());
     if let Some((x, y, w, h)) = config::validated_window_geometry(config) {
         let position = slint::PhysicalPosition::new(x, y);
         window.window().set_position(position);
@@ -771,7 +684,7 @@ fn register_close_handler(window: &MainWindow, link: &EngineLink, use_tray: bool
         let engine_link = link.clone();
         window.window().on_close_requested(move || {
             if let Some(win) = window_weak.upgrade() {
-                crate::menu::save_geometry(&win);
+                crate::geometry::save_geometry(&win);
                 crate::full_screen::leave(&win);
             }
             debug!("main window hidden (minimized to tray)");
@@ -858,7 +771,7 @@ fn report_windowing(window: slint::Weak<MainWindow>, attempt: u32) {
             "the window is a {} client",
             windowing.name()
         );
-        crate::ipc::signal(&windowing.line());
+        crate::signals::signal(&windowing.line());
     });
 }
 

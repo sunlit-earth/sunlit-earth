@@ -11,7 +11,7 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::engine::{EngineCommand, EngineEvent, TILES_NAMED_AFTER, TileGate};
 use sunlit_core::params::SceneParams;
 
-use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, test_params};
 use crate::packs::build_every_pack;
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, start, tile_report};
@@ -23,7 +23,12 @@ const IDLE: Duration = Duration::from_secs(3);
 
 /// Every status the engine sent, in order, until it sent `last`.
 fn statuses_until(harness: &Harness, last: &str) -> Vec<String> {
-    let deadline = Instant::now() + TIMEOUT;
+    statuses_within(TIMEOUT, harness, last)
+}
+
+/// The same, with a limit of the case's own.
+fn statuses_within(limit: Duration, harness: &Harness, last: &str) -> Vec<String> {
+    let deadline = Instant::now() + limit;
     let mut seen = Vec::new();
     loop {
         let event = harness
@@ -141,18 +146,18 @@ fn a_first_run_names_each_pack_it_prepares_and_counts_the_months() {
         config.params = params;
     });
 
-    let first = statuses_until(&harness, "Preparing Oceans");
+    let first = statuses_within(PACK_TIMEOUT, &harness, "Preparing Oceans");
     assert!(between(&first).is_empty(), "before the mask: {first:?}");
     for next in ["Preparing March, 1 of 12", "Preparing Night"] {
         gate.allow(1);
-        let seen = statuses_until(&harness, next);
+        let seen = statuses_within(PACK_TIMEOUT, &harness, next);
         assert!(
             between(&seen).is_empty(),
             "on the way to {next:?}: {seen:?}"
         );
     }
     gate.allow(1);
-    let seen = statuses_until(&harness, "");
+    let seen = statuses_within(PACK_TIMEOUT, &harness, "");
     assert!(
         between(&seen).is_empty(),
         "on the way to the end of the first frame's packs: {seen:?}"
@@ -163,7 +168,7 @@ fn a_first_run_names_each_pack_it_prepares_and_counts_the_months() {
     assert!(between(&seen).is_empty(), "{seen:?}");
 
     gate.open();
-    let rest = statuses_until(&harness, "");
+    let rest = statuses_within(PACK_TIMEOUT, &harness, "");
     let places: Vec<usize> = between(&rest)
         .into_iter()
         .map(|text| {

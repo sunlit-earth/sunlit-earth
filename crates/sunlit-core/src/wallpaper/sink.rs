@@ -164,9 +164,8 @@ pub trait WallpaperSink: Send + Sync {
 
 /// Render size used where there is no display to ask.
 ///
-/// Windows enumerates the real monitors (`wallpaper::enumerate_monitors`) and
-/// Linux parses `xrandr --query` (`display::outputs`). This is what is left when
-/// neither answers: a headless run, a session with no output that has a mode
+/// [`crate::display::monitors`] asks the session. This is what is left when it
+/// does not answer: a headless run, a session with no output that has a mode
 /// assigned, or a platform with no query at all. A common desktop resolution,
 /// because the alternative is refusing to render a file somebody asked for.
 ///
@@ -209,7 +208,7 @@ pub struct SystemWallpaper;
 impl WallpaperSink for SystemWallpaper {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn check_supported(&self) -> Result<(), String> {
-        crate::wallpaper::check_supported()
+        super::check_supported()
     }
 
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -250,9 +249,7 @@ impl WallpaperSink for SystemWallpaper {
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     fn publish(&self, job: &WallpaperJob) -> Result<String, String> {
         crate::user_state::require("the desktop wallpaper");
-        let note = crate::wallpaper::set_wallpaper_job(job)?;
-        crate::memory::log_memory_usage("after wallpaper set");
-        Ok(note)
+        super::set_wallpaper_job(job)
     }
 
     #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]

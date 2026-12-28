@@ -219,9 +219,11 @@ impl Engine {
         }
 
         let shots = plan.shots.clone();
-        let result = self
-            .render_plan(plan)
-            .and_then(|(job, note)| Ok(join_notes(note, self.wallpaper.publish(&job)?)));
+        let result = self.render_plan(plan).and_then(|(job, note)| {
+            let said = self.wallpaper.publish(&job)?;
+            crate::memory::log_memory_usage("after wallpaper set");
+            Ok(join_notes(note, said))
+        });
         let again = missing && result.is_ok();
         self.report_wallpaper(result);
         if again {

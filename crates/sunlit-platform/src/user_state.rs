@@ -247,7 +247,7 @@ fn unclaimed(what: &str) -> ! {
     panic!(
         "{what} belongs to the user, and this process has not claimed user state. \
          Only the binary's main claims it; a test that needs a location holds \
-         sunlit_core::user_state::scratch_for_this_thread, and one that needs \
+         sunlit_platform::user_state::scratch_for_this_thread, and one that needs \
          the real state is an e2e case. See docs/testing.md, \"User state\"."
     );
 }

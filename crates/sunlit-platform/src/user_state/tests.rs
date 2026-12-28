@@ -228,6 +228,9 @@ const THIS_MODULE: [&str; 2] = [
     "sunlit-platform/src/user_state/tests.rs",
 ];
 
+/// The developer tool, which is not part of the app and has a store of its own.
+const UNSCANNED: &str = "xtask";
+
 /// The one file that may claim user state.
 const CLAIMANT: &str = "sunlit-app/src/main.rs";
 
@@ -405,13 +408,23 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Every crate of the workspace but [`UNSCANNED`], so a new one is scanned
+/// from the start.
+fn scanned_crates(crates: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(crates)
+        .unwrap_or_else(|e| panic!("read {}: {e}", crates.display()))
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.join("Cargo.toml").is_file() && !path.ends_with(UNSCANNED))
+        .collect()
+}
+
 #[test]
 fn nothing_reaches_user_state_around_this_module() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
-    for krate in ["sunlit-platform", "sunlit-core", "sunlit-app", "sunlit-ui"] {
+    for krate in scanned_crates(&crates) {
         for part in ["src", "tests"] {
-            let dir = crates.join(krate).join(part);
+            let dir = krate.join(part);
             if dir.is_dir() {
                 rust_files(&dir, &mut files);
             }
@@ -456,7 +469,7 @@ fn nothing_reaches_user_state_around_this_module() {
     }
     assert!(
         found.is_empty(),
-        "user state reached around sunlit_core::user_state (see docs/testing.md, \
+        "user state reached around sunlit_platform::user_state (see docs/testing.md, \
          \"User state\"):\n{}",
         found.join("\n")
     );

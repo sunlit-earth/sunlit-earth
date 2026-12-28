@@ -259,7 +259,7 @@ fn run_in_guest(
     // running with nothing to run in it. On a host whose builder is a guest of
     // its own this is also the only order that works, because only one guest
     // runs at a time.
-    let built = artifacts::build(runner, &store, target)?;
+    let built = artifacts::build(runner, &store, target, allow_expired)?;
 
     let mut session = vm::boot(
         runner,

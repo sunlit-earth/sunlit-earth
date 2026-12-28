@@ -1254,7 +1254,7 @@ impl Staging {
     /// could not: pointing a Linux host at `vm up windows` for the binaries is
     /// pointing it at a command that will not produce them either.
     pub fn skipped_for(store: &Store, host: HostOs, target: Target) -> Self {
-        match crate::guest::artifacts::usable_builder(store, host, target) {
+        match crate::guest::artifacts::usable_builder(store, host, target, false) {
             Ok(_) => Self::Skipped,
             Err(_) => Self::Impossible,
         }
@@ -1502,11 +1502,17 @@ pub fn up(
     // image has every reason to boot it. `e2e` refuses that case instead,
     // because a suite with nothing to run is not a run.
     let built = if stages_binaries(image) {
-        match crate::guest::artifacts::usable_builder(&store, HostOs::current(), image.target()) {
+        match crate::guest::artifacts::usable_builder(
+            &store,
+            HostOs::current(),
+            image.target(),
+            allow_expired,
+        ) {
             Ok(_) => Some(crate::guest::artifacts::build(
                 runner,
                 &store,
                 image.target(),
+                allow_expired,
             )?),
             Err(reason) => {
                 println!("nothing of ours goes into this guest: {reason}");

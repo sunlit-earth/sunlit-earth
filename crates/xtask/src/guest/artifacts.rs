@@ -19,6 +19,7 @@ use crate::guest::handover;
 use crate::provider;
 use crate::provider::target::{HostOs, Image, Target};
 use crate::runner::{Cmd, Runner};
+use crate::store::inventory::ImageCondition;
 use crate::store::{self, Store};
 
 /// The Cargo package and test target the suite lives in.
@@ -284,7 +285,15 @@ pub fn builder_for(host: HostOs, target: Target) -> Result<Builder, String> {
 /// it. What reads this is the caller that has to choose between building and
 /// booting a guest with nothing in it, so the error is a sentence about why
 /// nothing will be staged rather than a failure.
-pub fn usable_builder(store: &Store, host: HostOs, target: Target) -> Result<Builder, String> {
+///
+/// `allow_expired` accepts a builder image whose evaluation licence has run
+/// out, as `--allow-expired-image` does for the guest the binaries are for.
+pub fn usable_builder(
+    store: &Store,
+    host: HostOs,
+    target: Target,
+    allow_expired: bool,
+) -> Result<Builder, String> {
     let builder = builder_for(host, target)?;
     if let Builder::Guest(image) = builder {
         let inventory = crate::store::inventory::scan(store);
@@ -293,11 +302,17 @@ pub fn usable_builder(store: &Store, host: HostOs, target: Target) -> Result<Bui
             .map(|entry| entry.condition(crate::util::now_unix()));
         match condition {
             Some(condition) if !condition.blocks_boot() => {}
+            Some(ImageCondition::Expired { .. }) if allow_expired => {}
             Some(condition) => {
+                let anyway = if matches!(condition, ImageCondition::Expired { .. }) {
+                    ", and --allow-expired-image builds in it as it is"
+                } else {
+                    ""
+                };
                 return Err(format!(
                     "the {target} guest's binaries are built in the {image} guest on a \
                      {host} host, and that image is {}: {}. \
-                     `cargo xtask vm build-image {image}` makes it",
+                     `cargo xtask vm build-image {image}` makes it{anyway}",
                     condition.label(),
                     condition.detail(),
                     host = host.name(),
@@ -326,7 +341,12 @@ pub fn select(artifacts: &[Artifact]) -> Result<(PathBuf, PathBuf), String> {
 }
 
 /// Build the binaries a target's guest needs.
-pub fn build(runner: &dyn Runner, store: &Store, target: Target) -> Result<HostArtifacts, String> {
+pub fn build(
+    runner: &dyn Runner,
+    store: &Store,
+    target: Target,
+    allow_expired: bool,
+) -> Result<HostArtifacts, String> {
     let repo = store::repo_root();
     let fixtures = repo
         .join("crates")
@@ -337,38 +357,45 @@ pub fn build(runner: &dyn Runner, store: &Store, target: Target) -> Result<HostA
     let textures = host_textures(&repo);
 
     let host = HostOs::current();
-    let builder = usable_builder(store, host, target)?;
-
-    if builder == Builder::Native {
-        println!("building the e2e suite for the {target} guest (a few minutes if cold)");
-        // stdout is the JSON this parses; stderr is cargo's progress, and that
-        // goes to the terminal, because the alternative is several silent
-        // minutes that look like a hang.
-        let out = runner
-            .capture(
-                &Cmd::new("cargo")
-                    .args(build_args())
-                    .cwd(&repo)
-                    .show_stderr(),
-            )
-            .map_err(|e| format!("cannot run cargo: {e}"))?;
-        if !out.success() {
-            return Err("building the e2e suite failed; the output above says why".to_owned());
-        }
-        let (app, harness) = select(&cargo_json::parse_artifacts(&out.stdout))?;
-        return Ok(HostArtifacts {
-            app,
-            harness,
-            fixtures,
-            textures,
-        });
-    }
+    let builder = usable_builder(store, host, target, allow_expired)?;
 
     match builder {
-        Builder::Native => unreachable!("the native arm returns above"),
+        Builder::Native => {
+            println!("building the e2e suite for the {target} guest (a few minutes if cold)");
+            let (app, harness) = build_natively(runner, &repo)?;
+            Ok(HostArtifacts {
+                app,
+                harness,
+                fixtures,
+                textures,
+            })
+        }
         Builder::Wsl => build_in_wsl(runner, store, &repo, fixtures, textures),
-        Builder::Guest(image) => build_in_guest(runner, store, image, &repo, fixtures, textures),
+        Builder::Guest(image) => build_in_guest(
+            runner,
+            store,
+            image,
+            &repo,
+            fixtures,
+            textures,
+            allow_expired,
+        ),
     }
+}
+
+/// Build the suite with the host's own cargo, and answer with the application
+/// and the harness.
+fn build_natively(runner: &dyn Runner, repo: &Path) -> Result<(PathBuf, PathBuf), String> {
+    // stdout is the JSON this parses; stderr is cargo's progress, and that goes
+    // to the terminal, because the alternative is several silent minutes that
+    // look like a hang.
+    let out = runner
+        .capture(&Cmd::new("cargo").args(build_args()).cwd(repo).show_stderr())
+        .map_err(|e| format!("cannot run cargo: {e}"))?;
+    if !out.success() {
+        return Err(build_failure(&out.stdout, "building the e2e suite failed"));
+    }
+    select(&cargo_json::parse_artifacts(&out.stdout))
 }
 
 /// The archive of the working tree a builder guest compiles.
@@ -526,6 +553,7 @@ fn builder_session<'a>(
     runner: &'a dyn Runner,
     store: &'a Store,
     builder: Image,
+    allow_expired: bool,
 ) -> Result<(Session<'a>, Found), String> {
     let existing = crate::commands::vm::load_state(store, builder);
     let running = existing.as_ref().is_some_and(|state| {
@@ -547,7 +575,7 @@ fn builder_session<'a>(
             store,
             builder,
             crate::store::state::StartReason::Suite,
-            false,
+            allow_expired,
             crate::commands::vm::BootRequest::PLAIN,
         )?,
     };
@@ -561,6 +589,7 @@ fn build_in_guest(
     repo: &Path,
     fixtures: PathBuf,
     textures: Option<PathBuf>,
+    allow_expired: bool,
 ) -> Result<HostArtifacts, String> {
     let target = builder.target();
     let pinned = crate::guest::toolchain::pinned()?;
@@ -576,7 +605,7 @@ fn build_in_guest(
         crate::util::format_bytes(bytes)
     );
 
-    let (session, found) = builder_session(runner, store, builder)?;
+    let (session, found) = builder_session(runner, store, builder, allow_expired)?;
 
     // From here the guest exists, so nothing may return without deciding what
     // becomes of it.
@@ -616,11 +645,7 @@ fn build_in_guest(
             &results,
         )?;
         if code != 0 {
-            return Err(format!(
-                "building the e2e suite in the {builder} guest exited {code}; its \
-                 output is above and {} has what it wrote",
-                results.display()
-            ));
+            return Err(guest_build_failure(builder, code, &results));
         }
 
         // The JSON names guest paths, which is what `copy_out` wants: the two
@@ -723,6 +748,18 @@ fn build_failure(stdout: &str, what: &str) -> String {
     format!(
         "{what}: {count} the compiler reported, printed above",
         count = crate::util::count(diagnostics.len(), "diagnostic"),
+    )
+}
+
+/// The same for a build in a builder guest, whose JSON came back as a file.
+fn guest_build_failure(builder: Image, code: i32, results: &Path) -> String {
+    let json =
+        std::fs::read_to_string(results.join("artifacts").join(CARGO_JSON)).unwrap_or_default();
+    let what = format!("building the e2e suite in the {builder} guest exited {code}");
+    format!(
+        "{}; {} has what the job wrote",
+        build_failure(&json, &what),
+        results.display()
     )
 }
 
@@ -923,6 +960,10 @@ pub fn stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::runner::CommandOutput;
+    use crate::runner::fake::FakeRunner;
+    use crate::store::manifest::{ImageRecord, Manifest, ParentRecord};
+    use crate::test_support::Scratch;
 
     /// The automatic stop at the end of a build is the one nobody watches, and
     /// it is where a killed builder used to look exactly like a clean one. Both
@@ -999,7 +1040,7 @@ mod tests {
     #[test]
     fn a_builder_guest_that_has_not_been_built_is_named_along_with_the_command() {
         let store = Store::new(std::env::temp_dir().join("sunlit_xtask_no_builder_image"));
-        let err = usable_builder(&store, HostOs::Linux, Target::Windows).unwrap_err();
+        let err = usable_builder(&store, HostOs::Linux, Target::Windows, false).unwrap_err();
         assert!(err.contains("windows-builder"), "{err}");
         assert!(
             err.contains("cargo xtask vm build-image windows-builder"),
@@ -1007,13 +1048,130 @@ mod tests {
         );
         // The cells that need no image are unaffected by what the store holds.
         assert_eq!(
-            usable_builder(&store, HostOs::Linux, Target::Linux),
+            usable_builder(&store, HostOs::Linux, Target::Linux, false),
             Ok(Builder::Native)
         );
         assert_eq!(
-            usable_builder(&store, HostOs::Windows, Target::Linux),
+            usable_builder(&store, HostOs::Windows, Target::Linux, false),
             Ok(Builder::Wsl)
         );
+    }
+
+    /// A store holding a Windows image and its builder layer, both far past the
+    /// evaluation period.
+    fn expired_store(root: &Path) -> Store {
+        let store = Store::new(root);
+        let records = |image: Image| -> Vec<ImageRecord> {
+            [store.qcow2(image), store.vhdx(image)]
+                .iter()
+                .map(|disk| {
+                    std::fs::create_dir_all(disk.parent().expect("a parent")).expect("mkdir");
+                    std::fs::write(disk, b"disk").expect("write");
+                    ImageRecord {
+                        file: file_name(disk),
+                        bytes: 4,
+                        checksum: "crc32:12345678".to_owned(),
+                    }
+                })
+                .collect()
+        };
+        let manifest = |image: Image, records: Vec<ImageRecord>| {
+            Manifest::new(
+                image,
+                "crc32:aaaa1111".to_owned(),
+                0,
+                String::new(),
+                String::new(),
+                records,
+            )
+        };
+        let base = records(Image::Windows);
+        let parent = ParentRecord {
+            image: Image::Windows.slug().to_owned(),
+            file: base[0].file.clone(),
+            checksum: base[0].checksum.clone(),
+            built_unix: 0,
+        };
+        let layer = manifest(Image::WindowsBuilder, records(Image::WindowsBuilder));
+        for (image, manifest) in [
+            (Image::Windows, manifest(Image::Windows, base)),
+            (Image::WindowsBuilder, layer.with_parent(parent)),
+        ] {
+            std::fs::write(store.manifest(image), manifest.to_json()).expect("write");
+        }
+        store
+    }
+
+    /// An expired builder is refused unless the person said it may be used, both
+    /// where a host is asked what compiles for it and where the guest boots.
+    #[test]
+    fn an_expired_builder_is_used_only_when_that_was_allowed() {
+        let dir = Scratch::new("expired_builder");
+        let store = expired_store(&dir);
+
+        let refused = usable_builder(&store, HostOs::Linux, Target::Windows, false).unwrap_err();
+        assert!(refused.contains("--allow-expired-image"), "{refused}");
+        assert_eq!(
+            usable_builder(&store, HostOs::Linux, Target::Windows, true),
+            Ok(Builder::Guest(Image::WindowsBuilder))
+        );
+
+        // The runner answers nothing, so the boot fails either way. What
+        // differs is whether it got past the image.
+        let boot = |allow_expired| {
+            builder_session(
+                &FakeRunner::new(),
+                &store,
+                Image::WindowsBuilder,
+                allow_expired,
+            )
+            .err()
+            .expect("nothing boots here")
+        };
+        assert!(boot(false).contains("--allow-expired-image"));
+        let past = boot(true);
+        assert!(!past.contains("expired"), "{past}");
+    }
+
+    /// What cargo prints as JSON when a crate does not compile.
+    const BROKEN_BUILD: &str = concat!(
+        r#"{"reason":"compiler-message","message":{"level":"error","rendered":"error[E0308]: mismatched types"}}"#,
+        "\n",
+        r#"{"reason":"build-finished","success":false}"#,
+    );
+
+    #[test]
+    fn a_failed_native_build_reports_what_the_compiler_said() {
+        let runner = FakeRunner::new().on(
+            "cargo",
+            CommandOutput {
+                code: Some(101),
+                stdout: BROKEN_BUILD.to_owned(),
+                stderr: String::new(),
+            },
+        );
+        let err = build_natively(&runner, Path::new("/repo")).unwrap_err();
+        assert!(err.contains("1 diagnostic the compiler reported"), "{err}");
+    }
+
+    /// The guest's build writes its JSON to a file, so the console output that
+    /// was followed during the build never held the errors.
+    #[test]
+    fn a_failed_build_in_a_builder_guest_reports_what_the_compiler_said() {
+        let results = Scratch::new("guest_build_failure");
+        let failure = || guest_build_failure(Image::WindowsBuilder, 1, &results);
+
+        // A job that stopped before cargo ran wrote no JSON, and its reason is
+        // in the output.
+        let early = failure();
+        assert!(early.contains("the output above says why"), "{early}");
+
+        std::fs::create_dir_all(results.join("artifacts")).expect("mkdir");
+        std::fs::write(results.join("artifacts").join(CARGO_JSON), BROKEN_BUILD).expect("write");
+        let err = failure();
+        assert!(err.contains("exited 1"), "{err}");
+        assert!(err.contains("1 diagnostic the compiler reported"), "{err}");
+        assert!(err.contains(&results.display().to_string()), "{err}");
     }
 
     /// Decision 6, as the three cases a build can find and the two things it

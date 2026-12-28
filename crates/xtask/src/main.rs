@@ -16,6 +16,8 @@ mod host;
 mod provider;
 mod runner;
 mod store;
+#[cfg(test)]
+mod test_support;
 mod util;
 
 use std::process::ExitCode;

@@ -292,5 +292,4 @@ Platform checks of `refactor/quality`:
 
 ## Open items
 
-- The crate list in the root `README.md` names neither `sunlit-ui` nor `sunlit-platform`. That file needs the maintainer's permission.
 - Clippy on macOS reports 13 pedantic lints in `display/macos.rs` and `wallpaper/macos.rs`. They are older than this work, and no gate runs clippy there.

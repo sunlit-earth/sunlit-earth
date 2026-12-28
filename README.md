@@ -185,8 +185,10 @@ If the build reports that libclang is missing, check the platform prerequisites 
 
 Sunlit Earth is written in Rust, with wgpu rendering and a Slint UI. The rendering engine can run without a window, which supports image export and automated testing.
 
+- `crates/sunlit-platform/`: Displays, wallpaper, desktop detection, and user files on each operating system.
 - `crates/sunlit-core/`: Rendering, shaders, astronomy, assets, configuration, and the engine.
 - `crates/sunlit-app/`: Settings window, tray, command line interface, and application integration. Builds the `sunlit-earth` executable.
+- `crates/sunlit-ui/`: The Slint sources of the user interface.
 - `crates/xtask/`: Asset preparation, VM tooling, and release builds.
 
 Run the standard checks from the repository root:

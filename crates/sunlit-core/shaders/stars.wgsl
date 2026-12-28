@@ -1,3 +1,7 @@
+// ---------------------------------------------------------------------------
+// The stars and the planets, one sprite each
+// ---------------------------------------------------------------------------
+
 struct StarInput {
     @location(2) direction: vec3<f32>,
     @location(3) color_magnitude: vec4<f32>,

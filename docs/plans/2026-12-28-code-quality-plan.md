@@ -240,6 +240,9 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 28. **The renderer makes its pipelines before the grid, the bind groups and the targets** (G). `PassSetup` is what `create_renderer` and the tests both build from. The golden suite sees no difference.
 29. **G's engine target gains less than the review expected**: about 5 s of 73 with eight seats, and 12 and 22 s of about 262 with one, where the review estimated 32. Two new cases cost about 5 s of it.
 30. **The three minor findings on G go to C3**, which owns the same files next.
+31. **The order of the shader's items changed** (C3). The sky lens stood in four places and the shells in several, so files that keep the order would not be sections. The items themselves are identical, and WGSL does not depend on their order. `common.wgsl` replaces the notes' `uniforms.wgsl`, because it holds shared helpers as well.
+32. **`OutputParams::framed` is gone** (C3). `OutputFraming::applied_to` moved to `params.rs` and is the only way to an `OutputParams`, inside the crate as well. That cut the last cycle, which C4's `scene/framing.rs` had brought in.
+33. **`memory::record_metrics_sample` takes the resolution besides the budget** (C3), so that its warning keeps its fields.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -257,6 +260,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | C2 | 1 | 0 | 0 | 27 modules moved, 837 test names on Windows and 835 in WSL unchanged, token streams equal |
 | C4 | 1 | 0 | 2 | A stale comment and an unrecorded departure, both settled at the merge. The four platform modules also compiled as a crate of their own for all three systems |
 | G | 1 | 0 | 3 | A five minute limit that delays ordinary failures, a rule of the cloud retry no case covers, three fields public without need. All go to C3. 17 mutations by the implementer and 7 of 8 by the validator caught |
+| C3 | 1 | 0 | 1 | Three shader files without a header, added at the merge. The three findings on G are settled. 3249 Rust items and all shader items identical, no cycle left in the core |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 Platform checks of `refactor/quality`:

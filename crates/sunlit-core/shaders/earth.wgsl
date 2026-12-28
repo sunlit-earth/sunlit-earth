@@ -1,3 +1,7 @@
+// ---------------------------------------------------------------------------
+// The globe's surface: the day and night maps, the water and the sea ice
+// ---------------------------------------------------------------------------
+
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     var out: VertexOutput;

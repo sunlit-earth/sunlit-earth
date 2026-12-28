@@ -1,3 +1,7 @@
+// ---------------------------------------------------------------------------
+// The cloud shell
+// ---------------------------------------------------------------------------
+
 @vertex
 fn vs_cloud(in: VertexInput) -> VertexOutput {
     return shell_vertex(in, uniforms.cloud_sphere_radius);

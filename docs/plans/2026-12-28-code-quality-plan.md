@@ -254,6 +254,17 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | C4 | 1 | 0 | 2 | A stale comment and an unrecorded departure, both settled at the merge. The four platform modules also compiled as a crate of their own for all three systems |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
+Platform checks of `refactor/quality`:
+
+| Commit | Check | Result |
+|---|---|---|
+| 4302a084 | `cargo xtask dist --target linux` | built and verified |
+| 96ff62c0 | e2e, Linux guest, KDE X11 | 25 of 26. `test_render_and_exit` ran past its 60 s while other builds loaded the host |
+| 025c080e | e2e, Windows guest | 26 of 27. One start took more than 60 s under the same load |
+| 7d81736b | `macos-build.yml`, `check` mode, Intel | compiles with warnings as errors, unit tests green. Two attempts on Apple Silicon got no runner |
+| 466b5d27 | e2e, Linux guest, on a quiet host | 26 of 26 in 503 s |
+| 466b5d27 | e2e, Windows guest, on a quiet host | 27 of 27 in 604 s |
+
 ## Declined findings
 
 - C1, round 2: KDE's `dbus-send` is called without `--print-reply`, so a script plasmashell never ran counts as success. Older than this work, and it needs a check in the guest. On the roadmap.

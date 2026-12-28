@@ -30,35 +30,25 @@ use crate::util::format_bytes;
 /// media is a 6.6 GB download. So they are separable, and `down` is exactly the
 /// cheapest one.
 ///
-/// Four independent answers to four independent questions rather than a state
-/// machine, which is why `struct_excessive_bools` and `fn_params_excessive_bools`
-/// are allowed here: naming them together is the point, and the flags being
-/// additive is what makes "none of them" mean all of it.
-#[allow(clippy::struct_excessive_bools)]
+/// Independent answers to independent questions, and additive, which is what
+/// makes "none of them" mean all of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Scope {
     /// The guest itself, its throwaway overlay, and its run state.
     pub vm: bool,
-    /// The golden image, its manifest, and Packer's build leftovers.
+    /// The golden image, its manifest, Packer's build leftovers, and the build
+    /// cache an older `dist` may have left for it.
     pub image: bool,
     /// Cached installation media, which is the Windows evaluation ISO.
     pub iso: bool,
-    /// The build cache an earlier `dist` left on this host, which is the one
-    /// part `vm down` never takes (decision 28).
-    pub cache: bool,
 }
 
 impl Scope {
     /// What `vm down` does.
-    ///
-    /// The build cache is deliberately not in it: run state is what the next
-    /// boot recreates, and a cache is minutes of compiling that nothing
-    /// recreates without doing the compiling again.
     pub const RUN_STATE: Self = Self {
         vm: true,
         image: false,
         iso: false,
-        cache: false,
     };
 
     /// What `vm purge` does when nothing narrows it.
@@ -66,20 +56,13 @@ impl Scope {
         vm: true,
         image: true,
         iso: true,
-        cache: true,
     };
 
     /// A purge's flags. None of them means all of it, which is the documented
     /// default and the reason the flags are additive rather than exclusive.
-    #[allow(clippy::fn_params_excessive_bools)]
-    pub fn from_flags(vm: bool, image: bool, iso: bool, cache: bool) -> Self {
-        if vm || image || iso || cache {
-            Self {
-                vm,
-                image,
-                iso,
-                cache,
-            }
+    pub fn from_flags(vm: bool, image: bool, iso: bool) -> Self {
+        if vm || image || iso {
+            Self { vm, image, iso }
         } else {
             Self::EVERYTHING
         }
@@ -105,7 +88,6 @@ impl Scope {
             self.vm.then_some("the VM and its run state"),
             self.image.then_some("the golden image"),
             self.iso.then_some("the installation media"),
-            self.cache.then_some("the build cache"),
         ]
         .into_iter()
         .flatten()
@@ -327,9 +309,6 @@ pub fn plan(
                 vm: true,
                 image: true,
                 iso: false,
-                // A cache keyed to an image that is going is dead weight the
-                // next build would refuse to restore anyway.
-                cache: true,
             }
         };
         let Some(entry) = inventory.for_image(image) else {
@@ -362,20 +341,18 @@ pub fn plan(
             dirs.push(store.run_dir(image));
         }
 
-        if scope.cache {
-            for file in &entry.cache_files {
-                take(file, Some(image), &mut files, &mut refused);
-            }
-            dirs.push(store.cache_dir(image));
-        }
-
         if scope.image {
             // Images and build leftovers are not held open by a running VM,
             // but they are still that image's, so a VM that would not stop
             // keeps them too: a half-purged image is a state nothing can
             // recover from, and `vm status` would report the image as missing
             // while the VM still ran from it.
-            for file in entry.images.iter().chain(entry.build_files.iter()) {
+            for file in entry
+                .images
+                .iter()
+                .chain(&entry.build_files)
+                .chain(&entry.cache_files)
+            {
                 take(file, Some(image), &mut files, &mut refused);
             }
             // The manifest goes last, and `execute` stops at a image's first
@@ -395,6 +372,7 @@ pub fn plan(
             }
             dirs.push(store.image_dir(image));
             dirs.push(store.build_dir(image));
+            dirs.push(store.cache_dir(image));
         }
     }
 
@@ -845,7 +823,7 @@ mod tests {
             &store(),
             &inv,
             Selection::One(Image::Windows),
-            Scope::from_flags(false, false, true, false),
+            Scope::from_flags(false, false, true),
         );
         assert_eq!(plan.files.len(), 3, "{plan:?}");
         assert_eq!(plan.bytes(), 14 * 1024 * 1024 * 1024);
@@ -969,59 +947,55 @@ mod tests {
         );
     }
 
+    /// Nothing writes a build cache any more, and one an older version left has
+    /// to stay visible and removable.
+    #[test]
+    fn a_purge_of_a_builder_takes_the_cache_an_older_version_left() {
+        let dir = Scratch::new("leftover_cache");
+        let store = Store::new(&dir);
+        let image = Image::LinuxBuilder;
+        let cache = store.cache_dir(image);
+        std::fs::create_dir_all(&cache).expect("mkdir");
+        for name in ["registry.tar.zst", "registry.json", "target.tar.zst"] {
+            std::fs::write(cache.join(name), b"left over").expect("write");
+        }
+        let inventory = crate::store::inventory::scan(&store);
+
+        let down = plan(&store, &inventory, Selection::All, Scope::RUN_STATE);
+        assert!(down.files.is_empty(), "{down:?}");
+
+        for scope in [Scope::EVERYTHING, Scope::from_flags(false, true, false)] {
+            let purge = plan(&store, &inventory, Selection::One(image), scope);
+            assert_eq!(purge.files.len(), 3, "{purge:?}");
+            assert!(purge.files.iter().all(|f| f.path.starts_with(&cache)));
+            assert!(purge.dirs.contains(&cache), "{purge:?}");
+        }
+    }
+
     #[test]
     fn a_purge_with_no_flags_means_all_of_it() {
+        assert_eq!(Scope::from_flags(false, false, false), Scope::EVERYTHING);
         assert_eq!(
-            Scope::from_flags(false, false, false, false),
-            Scope::EVERYTHING
-        );
-        assert_eq!(
-            Scope::from_flags(false, false, true, false),
+            Scope::from_flags(false, false, true),
             Scope {
                 vm: false,
                 image: false,
-                iso: true,
-                cache: false
+                iso: true
             }
         );
         // Additive rather than exclusive: two flags select two things.
         assert_eq!(
-            Scope::from_flags(false, true, true, false),
+            Scope::from_flags(false, true, true),
             Scope {
                 vm: false,
                 image: true,
-                iso: true,
-                cache: false
+                iso: true
             }
-        );
-        // The build cache is the one part `vm down` never takes and a purge
-        // reaches only when nothing narrows it or when `--cache` names it.
-        const { assert!(!Scope::RUN_STATE.cache) };
-        const { assert!(Scope::EVERYTHING.cache) };
-        assert_eq!(
-            Scope::from_flags(false, false, false, true),
-            Scope {
-                vm: false,
-                image: false,
-                iso: false,
-                cache: true
-            }
-        );
-        assert!(
-            Scope::from_flags(false, false, false, true)
-                .label()
-                .contains("build cache")
         );
         // `down` is the cheap one, and purge's flags cannot produce it by
         // accident: it never touches an image.
-        assert_ne!(
-            Scope::RUN_STATE,
-            Scope::from_flags(false, false, false, false)
-        );
-        assert_eq!(
-            Scope::RUN_STATE,
-            Scope::from_flags(true, false, false, false)
-        );
+        assert_ne!(Scope::RUN_STATE, Scope::from_flags(false, false, false));
+        assert_eq!(Scope::RUN_STATE, Scope::from_flags(true, false, false));
     }
 
     #[test]
@@ -1032,12 +1006,12 @@ mod tests {
         // A Hyper-V child holds the golden image open, so an image purge stops
         // the VM as well.
         assert!(
-            Scope::from_flags(false, true, false, false).needs_the_vm_stopped(run),
+            Scope::from_flags(false, true, false).needs_the_vm_stopped(run),
             "deleting an image under a running differencing child"
         );
         // Media is different: a booted test guest finished with the ISO long
         // ago, whether there is a guest recorded or not.
-        let media = Scope::from_flags(false, false, true, false);
+        let media = Scope::from_flags(false, false, true);
         assert!(!media.needs_the_vm_stopped(run));
         assert!(!media.needs_the_vm_stopped(None));
         // Except under a build, which has both DVDs attached for the whole
@@ -1059,7 +1033,7 @@ mod tests {
             &store(),
             &inv,
             Selection::One(Image::Windows),
-            Scope::from_flags(false, false, true, false),
+            Scope::from_flags(false, false, true),
         );
         assert_eq!(plan.vms.len(), 1, "{plan:?}");
         assert_eq!(plan.vms[0].reason, StartReason::Build);
@@ -1078,7 +1052,7 @@ mod tests {
             &store(),
             &inventory(vec![entry]),
             Selection::One(Image::Windows),
-            Scope::from_flags(false, false, true, false),
+            Scope::from_flags(false, false, true),
         );
 
         let text = plan.render();
@@ -1139,7 +1113,7 @@ mod tests {
             &store(),
             &inv,
             Selection::One(Image::Windows),
-            Scope::from_flags(false, false, true, false),
+            Scope::from_flags(false, false, true),
         );
         assert!(plan.vms.is_empty(), "{plan:?}");
         let paths: Vec<String> = plan

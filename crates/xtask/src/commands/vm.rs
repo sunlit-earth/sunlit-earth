@@ -2632,7 +2632,6 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
                 },
                 keep: true,
                 verify: !text.contains("--no-verify"),
-                cache: true,
                 allow_expired: false,
                 allow_dirty: false,
             };

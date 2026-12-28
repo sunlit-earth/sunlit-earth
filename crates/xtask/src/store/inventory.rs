@@ -76,9 +76,8 @@ pub struct ImageInventory {
     pub build_files: Vec<FileInfo>,
     /// Overlays, state files, and logs from runs.
     pub run_files: Vec<FileInfo>,
-    /// The build cache an earlier `dist` in this image left on the host. Not
-    /// run state: `vm down` leaves it alone and only a purge that reaches it
-    /// takes it, so it is counted apart from the rest (decision 28).
+    /// What is left of the build cache older versions of `dist` kept. Not run
+    /// state: `vm down` leaves it alone and a purge of the image takes it.
     pub cache_files: Vec<FileInfo>,
     pub state: Option<RunState>,
     pub state_error: Option<String>,
@@ -110,7 +109,7 @@ impl ImageInventory {
         self.run_files.iter().map(|f| f.bytes).sum()
     }
 
-    /// Bytes only `vm purge <image> --cache` reclaims.
+    /// Bytes in that leftover cache, which `--purge` reclaims.
     pub fn cache_bytes(&self) -> u64 {
         self.cache_files.iter().map(|f| f.bytes).sum()
     }

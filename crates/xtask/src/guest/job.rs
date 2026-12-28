@@ -711,8 +711,8 @@ mod tests {
             .on_each(
                 "output.log",
                 [
-                    CommandOutput::ok("cache: packing the build directory\n"),
-                    CommandOutput::ok("cache: packing the build directory\ncache: packed in 63s\n"),
+                    CommandOutput::ok("Compiling sunlit-core\n"),
+                    CommandOutput::ok("Compiling sunlit-core\nFinished in 63s\n"),
                 ],
             )
             .on("exit_code.txt", CommandOutput::ok("0\n"));
@@ -734,7 +734,7 @@ mod tests {
         // Nothing of the whole log is still owed, and nothing was printed
         // twice: the tail counts what it has printed against what it is given.
         assert_eq!(
-            tail.absorb("cache: packing the build directory\ncache: packed in 63s\n"),
+            tail.absorb("Compiling sunlit-core\nFinished in 63s\n"),
             None
         );
     }

@@ -103,7 +103,7 @@ cargo xtask vm doctor
 cargo xtask vm setup
 cargo xtask vm build-image <image>
 cargo xtask e2e --target <host|windows|linux> [--keep] [--desktop <kde|gnome|xfce|cinnamon>] [--screens <n>]
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [--verify]
 ```
 

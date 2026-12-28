@@ -169,9 +169,8 @@ pub trait Provider {
     /// Pull one file back out, leaving whatever is beside it alone.
     ///
     /// `collect_results` clears its destination first, because a results
-    /// directory belongs whole to one job. A cache archive lands in a directory
-    /// that holds the other half of the cache and its sidecars, so this one
-    /// makes the parent and writes into it.
+    /// directory belongs whole to one job. This one makes the parent and writes
+    /// into it, so several files can be pulled into one directory.
     fn copy_out(&self, state: &RunState, remote: &str, local: &Path) -> Result<(), String> {
         if let Some(parent) = local.parent() {
             std::fs::create_dir_all(parent)

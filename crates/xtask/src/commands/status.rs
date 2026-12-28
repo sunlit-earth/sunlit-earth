@@ -69,7 +69,7 @@ pub fn render(inventory: &Inventory, now_unix: u64) -> String {
         .sum();
     let _ = writeln!(
         out,
-        "  {} in golden images and media, {} in run state, {} in build caches",
+        "  {} in golden images and media, {} in run state, {} in old build caches",
         format_bytes(images + inventory.iso_bytes()),
         format_bytes(runs),
         format_bytes(caches)
@@ -83,8 +83,10 @@ pub fn render(inventory: &Inventory, now_unix: u64) -> String {
     if caches > 0 {
         let _ = writeln!(
             out,
-            "  `cargo xtask vm purge all --cache` frees the build caches; the next \
-             release build is then a cold one"
+            "  nothing reads the old build caches any more, so {} can be deleted",
+            crate::store::Store::new(&inventory.root)
+                .cache_root()
+                .display()
         );
     }
     if images + inventory.iso_bytes() > 0 {
@@ -167,7 +169,11 @@ fn image_section(
         format_bytes(entry.run_bytes())
     );
     if entry.cache_bytes() > 0 {
-        let _ = write!(out, ", {} build cache", format_bytes(entry.cache_bytes()));
+        let _ = write!(
+            out,
+            ", {} old build cache",
+            format_bytes(entry.cache_bytes())
+        );
     }
     let _ = writeln!(out);
     out
@@ -207,17 +213,12 @@ fn run_state_section(image: Image, entry: &ImageInventory, root: &std::path::Pat
         }
     }
 
-    // The cache is not run state, so it is listed apart from it and with the
-    // one command that reclaims it: `vm down` leaves it where it is on purpose,
-    // and a reader looking at gigabytes wants to know which command that is.
-    if entry.cache_files.is_empty() {
-        if image.is_builder() {
-            let _ = writeln!(out, "  no build cache");
-        }
-    } else {
+    // Listed apart from run state, because `vm down` does not take it.
+    if !entry.cache_files.is_empty() {
         let _ = writeln!(
             out,
-            "  build cache: {} ({}); `cargo xtask vm purge {image} --cache` frees it",
+            "  build cache of an older version: {} ({}); nothing reads it any more, \
+             and `cargo xtask vm purge {image}` takes it along with the image",
             crate::util::count(entry.cache_files.len(), "file"),
             format_bytes(entry.cache_bytes())
         );
@@ -420,6 +421,22 @@ mod tests {
         assert!(text.contains("windows11-enterprise-eval.iso"), "{text}");
         assert!(text.contains("total: 46.6 GiB"), "{text}");
         assert!(text.contains("vm purge all"), "{text}");
+    }
+
+    #[test]
+    fn a_build_cache_an_older_version_left_is_counted_and_said_to_be_unused() {
+        let mut entry = empty(Image::LinuxBuilder);
+        entry.cache_files = vec![FileInfo::new(
+            "/srv/vm/cache/linux-builder/target.tar.zst",
+            3 * 1024 * 1024 * 1024,
+            BUILT,
+        )];
+        let text = render(&inventory(vec![entry]), now());
+        assert!(text.contains("target.tar.zst  3.0 GiB"), "{text}");
+        assert!(text.contains("total: 3.0 GiB"), "{text}");
+        assert!(text.contains("can be deleted"), "{text}");
+        let none = render(&inventory(vec![empty(Image::LinuxBuilder)]), now());
+        assert!(!none.contains("can be deleted"), "{none}");
     }
 
     #[test]

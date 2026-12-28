@@ -80,10 +80,6 @@ enum Command {
         /// Skip the boot that runs the binary in the desktop image.
         #[arg(long)]
         no_verify: bool,
-        /// Download and compile everything, restoring nothing from an earlier
-        /// build in this image and saving nothing for the next one.
-        #[arg(long)]
-        no_cache: bool,
         /// Build even though an image's evaluation licence has expired.
         #[arg(long)]
         allow_expired_image: bool,
@@ -223,9 +219,6 @@ enum VmCommand {
         /// Only the cached installation media.
         #[arg(long)]
         iso: bool,
-        /// Only the build cache an earlier `dist` left on this host.
-        #[arg(long)]
-        cache: bool,
         /// Do not ask.
         #[arg(short, long)]
         force: bool,
@@ -281,10 +274,6 @@ impl From<TeardownImage> for teardown::Selection {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one match arm per subcommand, and splitting the dispatch would only move it"
-)]
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let runner = RealRunner;
@@ -307,7 +296,6 @@ fn main() -> ExitCode {
             target,
             keep,
             no_verify,
-            no_cache,
             allow_expired_image,
             allow_dirty,
         } => dist::run(
@@ -316,7 +304,6 @@ fn main() -> ExitCode {
                 which: target,
                 keep,
                 verify: !no_verify,
-                cache: !no_cache,
                 allow_expired: allow_expired_image,
                 allow_dirty,
             },
@@ -372,12 +359,11 @@ fn main() -> ExitCode {
                 vm,
                 image_only,
                 iso,
-                cache,
                 force,
             } => vm::purge(
                 &runner,
                 image.into(),
-                teardown::Scope::from_flags(vm, image_only, iso, cache),
+                teardown::Scope::from_flags(vm, image_only, iso),
                 force,
             ),
         },
@@ -504,7 +490,7 @@ mod tests {
     /// `--allow-expired-image` was in neither until this test asked.
     #[test]
     fn the_docs_spell_out_every_flag_dist_takes() {
-        let _ = check_usage_lines("dist", 5, &["CLAUDE.md", "docs/vm-setup.md"]);
+        let _ = check_usage_lines("dist", 4, &["CLAUDE.md", "docs/vm-setup.md"]);
     }
 
     /// The same rule for the command the release runners drive.

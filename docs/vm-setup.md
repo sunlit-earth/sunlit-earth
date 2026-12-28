@@ -214,7 +214,7 @@ Two more things either way:
 ## Release builds
 
 ```
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 cargo xtask dist --target linux            # one target
 cargo xtask dist                           # both, in sequence
 cargo xtask dist --target windows --no-verify --keep
@@ -228,10 +228,9 @@ directory, no host `~/.cargo`, no host environment. That is the whole point of t
 existing beside `cargo build --release`, which builds whatever this machine's toolchain,
 LLVM, Visual Studio and `RUSTFLAGS` make of the tree and records none of it.
 
-A run of one target is six to ten minutes plus two boots (6m30s for Linux and 9m50s for Windows on 2026-10-01, the verification render's first tile pack build included), measured on this host: a cold
-release build with fat LTO takes about five minutes on the virtual cores a builder
-gets, and a warm one, which is the ordinary case once the build cache below exists, takes
-three to four. `--target all` does both in sequence, one VM at a time, and prints a line
+A run of one target is six to ten minutes plus two boots (6m30s for Linux and 9m50s for Windows on 2026-10-01, the verification render's first tile pack build included), measured on this host. Every
+run downloads and compiles all dependencies, and the release build with fat LTO is five to
+seven minutes of it on the virtual cores a builder gets. `--target all` does both in sequence, one VM at a time, and prints a line
 per target; a failure in one does not stop the other, and the command exits nonzero if
 either failed.
 
@@ -241,7 +240,7 @@ The results land in `target/dist/<target>/`:
 |---|---|
 | `sunlit-earth` / `sunlit-earth.exe` | the binary |
 | `sunlit-earth-<version>-<target>.zip` / `.tar.gz` | the release bundle: the binary with the textures, the license and the record |
-| `build-info.json` | the commit, `git describe`, whether the tree was dirty, the channel, the guest's own `rustc -vV`, the builder image and its manifest, the linkage, what the build cache did, what the bundle is, and which image verified it |
+| `build-info.json` | the commit, `git describe`, whether the tree was dirty, the channel, the guest's own `rustc -vV`, the builder image and its manifest, the linkage, what the bundle is, and which image verified it |
 | `build.log` | everything cargo said in the guest |
 | `smoke.png` | the 640x360 render the desktop guest produced, when verification ran |
 
@@ -328,66 +327,6 @@ it did before there were bundles, and produces `target/dist/<target>/` as usual.
 without the textures would be a bundle that renders a grid under a name promising a
 release.
 
-## The build cache
-
-A builder guest is a throwaway overlay, so nothing a build learns survives it and every run
-would otherwise download and compile all 519 crates. So a build packs what it produced
-before its guest is destroyed, and the next build of the same image on the same channel
-unpacks it again:
-
-```
-cargo xtask dist --target linux              # uses the cache if there is a matching one
-cargo xtask dist --target linux --no-cache   # neither restores nor saves
-cargo xtask vm status                        # what the caches cost
-cargo xtask vm purge linux-builder --cache   # free one
-```
-
-Two archives per builder under `<store>/cache/<slug>/`, because the two halves change at
-different rates: `registry.tar.zst` is the guest's cargo registry, which moves only when
-`Cargo.lock` does and is not packed again while a restored one's has not, and
-`target.tar.zst` is the build directory, which moves every time. Measured: 122.3 and 612.6 MiB on Linux, 118.5 and
-619.1 on Windows.
-
-| | Linux | Windows |
-|---|---|---|
-| cold build | 5m 28s | 6m 58s |
-| warm build | 3m 49s | 4m 04s |
-
-Fat LTO puts a floor under that: `lto = true` with one codegen unit means the final link
-reads every dependency's bitcode on every build, so a warm build is not a fast build, it is
-a build without the download and the dependency compile. Expect minutes rather than
-seconds.
-
-The cache is not free either, and every step of it says what it cost while the build runs,
-so the log is where to look rather than a document. Measured at the tip: the whole round
-trip, both archives in, unpacked, packed and back out, is 44 to 64 seconds on Linux and
-1m 42s on Windows. Most of the Windows figure is one number, the 62 seconds it takes to
-unpack a 118 MiB crate registry there against 5 on Linux, which is the tens of thousands of
-small files that made the guest do the unpacking in the first place. So on Windows the cache
-wins by less than the build times alone suggest. It still wins, because the alternative to a
-62 second unpack is downloading the index and every crate again, but anyone reading the two
-columns above should know what is under them.
-
-A cache cannot change what is built, and that is a property rather than a hope. The source
-tree is extracted with `-m` so that no committed file can look older than an artifact built
-from it; `--locked` and the lockfile's checksums mean a restored registry can only hold
-what the network would have handed over; and a cache is discarded whole rather than merged
-the moment the pinned channel or the builder image changes, in a line naming the field that
-moved. The first of those is an argument about the guest's clock, so it does not stand on
-its own: a restored build directory gives up this workspace's own fingerprints and the
-binary linked from them before the build starts, which makes `sunlit-core` and
-`sunlit-earth` units cargo compiles again whatever the times say. What the cache serves is
-the dependency tree, which is where all of its value was anyway. A build that failed saves nothing, because a failure caused by what was in a cache
-would otherwise stick. `build-info.json` records per archive whether it was restored, what
-it matched, and whether a fresh one was written, so a release says for itself what it
-inherited. Three Linux binaries of three separate runs, cold and warm, are byte for byte
-identical.
-
-The cache is inventory rather than run state, which is the opposite of everything else a
-run leaves behind: `vm down` never touches it, because what it holds is minutes of
-compiling that nothing recreates without doing the compiling again. `vm status` counts it
-per image and names the command that frees it.
-
 ## The Windows evaluation expires
 
 The Windows guest is built from the Windows 11 Enterprise evaluation, which runs for 90 days from installation. The clock starts during the image build and never resets, because the image is read-only and every run boots a throwaway overlay of it.
@@ -411,12 +350,11 @@ cargo xtask vm purge <image|all>             # that, the image, and the media
 cargo xtask vm purge windows --iso           # only the 6.6 GB download
 cargo xtask vm purge linux --image           # only the image and its leftovers
 cargo xtask vm purge windows-builder --image # only the layer, leaving its parent
-cargo xtask vm purge linux-builder --cache   # only the build cache dist left
 ```
 
-`vm down` stops the VM, deletes the overlay and the state file, and leaves the golden image alone. It is cheap and costs nothing to undo for a desktop guest: the next run boots a fresh overlay of the same image. For a stopped builder it costs the build directory in that overlay, so the plan says what it is ending, and `vm stop` is the command that ends one without that cost. What `vm down` never takes is the build cache, which is the one thing under the store that nothing recreates for free: the next release build would have to compile it all again.
+`vm down` stops the VM, deletes the overlay and the state file, and leaves the golden image alone. It is cheap and costs nothing to undo for a desktop guest: the next run boots a fresh overlay of the same image. For a stopped builder it costs the build directory in that overlay, so the plan says what it is ending, and `vm stop` is the command that ends one without that cost.
 
-`vm purge` deletes what took time to get: the golden image, its manifest, the build directory's leftovers, and the cached installation media, which for Windows is the download, the prompt-free copy made from it, and the small record saying which download that copy came from. It lists every file first and then asks, because rebuilding an image is tens of minutes and the Windows media is a 6.6 GB download; `-f` answers in advance, and so does a closed stdin answering no. The four flags are additive, and none of them means all of it.
+`vm purge` deletes what took time to get: the golden image, its manifest, the build directory's leftovers, and the cached installation media, which for Windows is the download, the prompt-free copy made from it, and the small record saying which download that copy came from. It lists every file first and then asks, because rebuilding an image is tens of minutes and the Windows media is a 6.6 GB download; `-f` answers in advance, and so does a closed stdin answering no. The three flags are additive, and none of them means all of it.
 
 A purge that has to stop a guest says what stopping it costs, on the line that says it is being stopped and in the question, and `-f` skips the question rather than the warning. That matters for one guest only: an image build. A purge that ends a build stops there and does not also clear the build's record and the disk its install had written, since those are run state and no flag asked for them; it names both and points at `vm down <target>`, which is what a `vm status` full of a build that is not running is telling you afterwards.
 
@@ -428,7 +366,7 @@ The images live outside the repository, in `%LOCALAPPDATA%\SunlitEarth\vm` on Wi
 
 On Windows the default store is inside the app's own data folder. The app's uninstaller keeps it: answering Yes when it offers to delete the settings and data deletes everything in that folder except `vm`.
 
-The build caches are on top of that and grow with use rather than with the images: 737.6 MiB for `windows-builder` and 734.8 MiB for `linux-builder`, so 1.4 GiB once both targets have been built once. Each is two archives and their sidecars, and each replaces itself on the next build rather than accumulating. `vm purge <image> --cache` frees one and `vm purge all --cache` frees both, at the cost of making the next release build a cold one.
+Older versions of `dist` kept a build cache under `<store>/cache/`, about 740 MiB per builder. Nothing reads it any more, so that directory can be deleted by hand. `vm status` counts what is left of it, and a `vm purge` that takes a builder's image takes its cache too.
 
 The layer is the one image whose size is worth knowing why. 4.8 GiB of it is the toolchain and the rest is a Windows guest having been booted, because a differencing child records every block the guest wrote, including the ones it freed again. So `finalize.ps1` deletes the installer caches and retrims the volume, which is what tells a virtual disk a block is free, and the build compacts the disk on the host afterwards: 16.5 GiB down to 13.5, of which the compaction is 2.3 and the deletions 0.8. Changing what it trims means rebuilding the layer, which is four minutes.
 

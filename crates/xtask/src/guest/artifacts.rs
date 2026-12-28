@@ -426,8 +426,8 @@ pub fn worktree_archive_script(output: &Path) -> String {
 /// results directory rather than on a pipe: the host reads it afterwards to
 /// learn which two executables to bring back, because the harness carries a
 /// hash in its name that only cargo knows. Everything else is what `dist`'s
-/// build job does for the same guest, minus the release profile, the caches and
-/// the linkage checks.
+/// build job does for the same guest, minus the release profile and the linkage
+/// checks.
 ///
 /// One difference from that job is load-bearing rather than incidental: the
 /// extraction keeps the archive's modification times, where `dist` extracts with

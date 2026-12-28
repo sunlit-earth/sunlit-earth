@@ -1401,7 +1401,6 @@ fn record(
         verified_in: verified.then(|| hosted.runner_image.clone()),
         builder: Builder::Hosted(hosted),
         linkage: None,
-        cache: Vec::new(),
         bundles,
         xtask_version: env!("CARGO_PKG_VERSION").to_owned(),
     })

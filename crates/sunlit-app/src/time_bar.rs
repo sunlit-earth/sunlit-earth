@@ -20,8 +20,12 @@ use sunlit_core::scene::eclipse::{self, Eclipse, EclipseKind};
 use sunlit_core::scene::scene_time::SceneTime;
 use sunlit_core::scene::sky;
 
+use crate::datetime_fields::{
+    display_offset, instant_of_sliders, refresh_datetime_sliders, scene_time_of, set_fixed_time,
+    sliders_of, update_datetime_labels, update_solar_time_label,
+};
 use crate::engine_client::EngineLink;
-use crate::ui_callbacks::{self, display_offset, instant_of_sliders, sliders_of};
+use crate::window_bridge::read_params_from_window;
 use crate::{
     EclipseBand, EclipseMark, EclipsePanelView, EclipsePhase, MainWindow, OverlayHints, RateChoice,
     SeasonMark, TimeBarView,
@@ -343,11 +347,11 @@ pub fn snap_to_season(day: i64, seasons: &[i64]) -> i64 {
 /// keeps a label and the renderer on one curve. The time bar shows the camera
 /// and the time setting, so it is refreshed here too.
 pub fn push_params(window: &MainWindow, link: &EngineLink) {
-    let params = ui_callbacks::read_params_from_window(window, link.aa_counts());
+    let params = read_params_from_window(window, link.aa_counts());
     window.set_zoom_display_distance(camera::zoom_to_distance(params.camera.zoom));
     window.set_day_gamma_value(params.day_gamma);
     window.set_night_gamma_value(params.night_gamma);
-    ui_callbacks::update_solar_time_label(window);
+    update_solar_time_label(window);
     link.send(EngineCommand::UpdateParams(Box::new(params)));
     refresh(window);
 }
@@ -392,7 +396,7 @@ fn on_screen(window: &MainWindow, now: OffsetDateTime) -> OffsetDateTime {
     {
         return at;
     }
-    ui_callbacks::scene_time_of(&window.get_datetime()).instant(now)
+    scene_time_of(&window.get_datetime()).instant(now)
 }
 
 /// The instant on screen in the displayed zone.
@@ -453,8 +457,8 @@ fn set_time(window: &MainWindow, link: &EngineLink, at: OffsetDateTime) {
 /// setting at once rather than when the engine says so, so the next move of a
 /// drag starts from what it set.
 fn write_time(window: &MainWindow, link: &EngineLink, at: OffsetDateTime) {
-    ui_callbacks::set_fixed_time(window, at);
-    ui_callbacks::update_datetime_labels(window);
+    set_fixed_time(window, at);
+    update_datetime_labels(window);
     push_params(window, link);
     let mut view = window.get_time_bar();
     if view.excursion {
@@ -528,7 +532,7 @@ fn clock_text(local: OffsetDateTime) -> String {
 /// What the time setting, which the wallpaper keeps, reads in the displayed
 /// zone.
 fn wallpaper_text(window: &MainWindow) -> String {
-    match ui_callbacks::scene_time_of(&window.get_datetime()) {
+    match scene_time_of(&window.get_datetime()) {
         SceneTime::Live => "The wallpaper keeps live time.".to_owned(),
         SceneTime::Fixed(at) => {
             let local = at.to_offset(display_offset(window.get_time_zone_utc(), at));
@@ -549,7 +553,7 @@ pub fn refresh(window: &MainWindow) {
     let now = OffsetDateTime::now_utc();
     let transport = transport(window);
     let mut view = window.get_time_bar();
-    let live = !view.excursion && ui_callbacks::scene_time_of(&window.get_datetime()).is_live();
+    let live = !view.excursion && scene_time_of(&window.get_datetime()).is_live();
     let shown = on_screen(window, now);
     let local = local_on_screen(window, now);
     let offset = if live {
@@ -832,7 +836,7 @@ fn register_setting(window: &MainWindow, link: &EngineLink) {
             settings.use_custom = false;
             settings.instant = slint::SharedString::new();
             win.set_datetime(settings);
-            ui_callbacks::update_datetime_labels(&win);
+            update_datetime_labels(&win);
             push_params(&win, &engine);
             engine.send(EngineCommand::Excursion(ExcursionCommand::End));
             refresh(&win);
@@ -897,7 +901,7 @@ fn register_labels(window: &MainWindow) {
     window.on_time_zone_toggled(move || {
         if let Some(win) = weak.upgrade() {
             win.set_time_zone_utc(!win.get_time_zone_utc());
-            ui_callbacks::refresh_datetime_sliders(&win);
+            refresh_datetime_sliders(&win);
             refresh(&win);
         }
     });
@@ -1247,7 +1251,7 @@ fn eclipse_marks(eclipses: &[Eclipse], seasons: &[OffsetDateTime], utc: bool) ->
 
 /// The time setting's instant, which is what the mode's eclipse is nearest.
 fn setting_instant(window: &MainWindow, now: OffsetDateTime) -> OffsetDateTime {
-    ui_callbacks::scene_time_of(&window.get_datetime()).instant(now)
+    scene_time_of(&window.get_datetime()).instant(now)
 }
 
 /// The panel, the bands, the hints and the sidebar's line, for the eclipse

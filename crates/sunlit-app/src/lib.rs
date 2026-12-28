@@ -22,12 +22,18 @@ pub mod viewport;
 pub mod window_state;
 
 mod app;
+mod auto_refresh;
+mod camera_callbacks;
 mod cli;
+mod combo;
+mod convert;
+mod datetime_fields;
 mod headless;
 mod logging;
 mod percent;
 mod signals;
 mod startup;
+mod window_bridge;
 
 pub use app::run;
 

@@ -18,12 +18,14 @@ use sunlit_core::renderer;
 
 use crate::MainWindow;
 use crate::cli::{Cli, Commands, Mode, TrayStart};
+use crate::combo::{ComboIndices, set_combobox_indices};
 use crate::displays;
 use crate::engine_client::EngineLink;
 use crate::headless::{run_displays, run_render};
 use crate::logging::init_logging;
 use crate::startup::{effective_texture_resolution, engine_config, quality_tier};
 use crate::ui_callbacks;
+use crate::{auto_refresh, camera_callbacks, window_bridge};
 
 /// The app id a Wayland compositor matches the window to its desktop entry by.
 ///
@@ -222,11 +224,11 @@ fn init_ui(
     displays::apply_models_to_window(window, &monitors);
     displays::apply_diagram_to_window(window, &monitors, config.anchor().as_deref());
 
-    ui_callbacks::register_color_text(window);
-    ui_callbacks::apply_config_to_window(window, config);
-    ui_callbacks::set_combobox_indices(
+    window_bridge::register_color_text(window);
+    window_bridge::apply_config_to_window(window, config);
+    set_combobox_indices(
         &window.as_weak(),
-        ui_callbacks::ComboIndices::of(
+        ComboIndices::of(
             config,
             link.aa_counts(),
             texture_resolution,
@@ -235,7 +237,7 @@ fn init_ui(
     );
 
     ui_callbacks::register_change_callbacks(window, link);
-    ui_callbacks::register_mouse_callbacks(window, link);
+    camera_callbacks::register_mouse_callbacks(window, link);
     crate::time_bar::register(window, link);
     ui_callbacks::register_action_callbacks(window, link, screens);
     ui_callbacks::register_display_callbacks(window, link, screens);
@@ -546,7 +548,7 @@ fn install_tray_and_geometry(
     } else {
         None
     };
-    ui_callbacks::register_auto_refresh_callback(window, link, config, tray.clone());
+    auto_refresh::register_auto_refresh_callback(window, link, config, tray.clone());
     if let Some((x, y, w, h)) = config::validated_window_geometry(config) {
         let position = slint::PhysicalPosition::new(x, y);
         window.window().set_position(position);

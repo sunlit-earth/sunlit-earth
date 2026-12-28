@@ -514,7 +514,7 @@ impl Controller {
     fn clouds_pending(&self, window: &MainWindow) -> bool {
         CLOUDS.has_source.load(Ordering::Relaxed)
             && !CLOUDS.settled.load(Ordering::Relaxed)
-            && crate::ui_callbacks::read_params_from_window(window, self.link.aa_counts())
+            && crate::window_bridge::read_params_from_window(window, self.link.aa_counts())
                 .draws_clouds()
     }
 

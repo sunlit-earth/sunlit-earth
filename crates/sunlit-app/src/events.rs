@@ -18,6 +18,7 @@ use sunlit_core::display::Monitor;
 use sunlit_core::engine::EngineEvent;
 
 use crate::MainWindow;
+use crate::combo::{ComboIndices, set_combobox_indices};
 use crate::displays::{
     SharedMonitors, anchor_index, apply_diagram_to_window, apply_models_to_window, screen_ids,
     set_monitors,
@@ -220,7 +221,7 @@ fn show_framing(window: &MainWindow, frame: &Frame) {
 /// the screen combo was put back on.
 ///
 /// The row is returned rather than only set, because the write that sticks is
-/// the second of [`crate::ui_callbacks::set_combobox_indices`], which lands
+/// the second of [`set_combobox_indices`], which lands
 /// after Slint has processed the model change and therefore after this function
 /// returns. A test with no event loop has nothing else to assert against.
 ///
@@ -240,11 +241,11 @@ pub fn replace_monitors(
 ) -> i32 {
     // The rows first: replacing a combo's model is what can move its index, and
     // this one is putting four of them back where they already were.
-    let mut indices = crate::ui_callbacks::ComboIndices::of_window(window);
+    let mut indices = ComboIndices::of_window(window);
     apply_models_to_window(window, &monitors);
     let row = anchor_index(&screen_ids(&monitors), stored_anchor);
     indices.display_anchor = row;
-    crate::ui_callbacks::set_combobox_indices(&window.as_weak(), indices);
+    set_combobox_indices(&window.as_weak(), indices);
     let stored = (!stored_anchor.trim().is_empty()).then_some(stored_anchor);
     apply_diagram_to_window(window, &monitors, stored);
     set_monitors(screens, monitors);

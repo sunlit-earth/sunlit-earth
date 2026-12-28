@@ -1,12 +1,7 @@
 //! Windows: every top-level window and the shell's notification state.
 
-use std::ptr;
-
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, TRUE};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
-};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -21,6 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::core::BOOL;
 
 use super::{CoverProbe, Coverage, NotificationState, Rect, Screen, WindowsWindow};
+use crate::display::windows::active_monitors;
 
 pub(super) struct WindowsProbe;
 
@@ -70,63 +66,14 @@ const EMPTY_RECT: RECT = RECT {
 
 /// Every monitor's rectangle in physical pixels, named by its device.
 fn monitors() -> Vec<Screen> {
-    #[allow(unsafe_code)]
-    unsafe extern "system" fn collect(
-        hmonitor: HMONITOR,
-        _hdc: HDC,
-        _rect: *mut RECT,
-        lparam: LPARAM,
-    ) -> BOOL {
-        // SAFETY: lparam is the &mut Vec<Screen> `monitors` passes, and this
-        // callback runs synchronously on that thread inside
-        // EnumDisplayMonitors, while the Vec is borrowed for nothing else.
-        #[allow(unsafe_code)]
-        let screens = unsafe { &mut *(lparam as *mut Vec<Screen>) };
-        let mut info = MONITORINFOEXW {
-            monitorInfo: MONITORINFO {
-                cbSize: u32::try_from(std::mem::size_of::<MONITORINFOEXW>()).unwrap_or(0),
-                rcMonitor: EMPTY_RECT,
-                rcWork: EMPTY_RECT,
-                dwFlags: 0,
-            },
-            szDevice: [0; 32],
-        };
-        // SAFETY: hmonitor comes from EnumDisplayMonitors, and info is a
-        // MONITORINFOEXW with cbSize set to its size, which GetMonitorInfoW
-        // fills as the extended structure.
-        #[allow(unsafe_code)]
-        let ok = unsafe { GetMonitorInfoW(hmonitor, (&raw mut info).cast::<MONITORINFO>()) };
-        if ok != 0 {
-            screens.push(Screen {
-                name: Some(wide_to_string(&info.szDevice)),
-                rect: rect_of(&info.monitorInfo.rcMonitor),
-            });
-        }
-        TRUE
-    }
-
-    let mut screens: Vec<Screen> = Vec::new();
-    // SAFETY: a null HDC and clip rectangle enumerate every monitor. The
-    // callback gets a pointer to `screens`, which outlives the call, and runs
-    // only before EnumDisplayMonitors returns.
-    #[allow(unsafe_code)]
-    let ok = unsafe {
-        EnumDisplayMonitors(
-            ptr::null_mut(),
-            ptr::null(),
-            Some(collect),
-            (&raw mut screens) as LPARAM,
-        )
-    };
-    if ok == 0 {
-        return Vec::new();
-    }
-    screens
-}
-
-fn wide_to_string(wide: &[u16]) -> String {
-    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
-    String::from_utf16_lossy(&wide[..end])
+    active_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|monitor| Screen {
+            name: Some(monitor.device),
+            rect: rect_of(&monitor.rect),
+        })
+        .collect()
 }
 
 /// Every top-level window, top of the z-order first.

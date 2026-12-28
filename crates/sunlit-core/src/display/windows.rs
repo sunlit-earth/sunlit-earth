@@ -1,7 +1,15 @@
 //! Windows: the monitor query, and the device paths the shell addresses a
 //! screen by.
 
+use std::ptr;
+
 use tracing::debug;
+use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
+use windows_sys::core::BOOL;
 
 use super::Monitor;
 
@@ -58,101 +66,108 @@ pub(crate) fn ensure_dpi_awareness() {
     });
 }
 
-/// Every monitor Windows has, with the rectangle each occupies.
-///
-/// `EnumDisplayMonitors` + `GetMonitorInfoW`, keeping every monitor rather than
-/// only the one flagged primary, because the position of each is what a
-/// multi-monitor plan is built out of. `rcMonitor` is in virtual-screen
-/// coordinates, which are physical pixels for a per-monitor DPI aware process;
-/// see `docs/platforms.md` for what makes this one aware.
-///
-/// The `id` is `szDevice` (`\\.\DISPLAY1`) until [`adopt_device_paths`] can
-/// improve on it: `IDesktopWallpaper` addresses a monitor by a device path that
-/// survives a reboot, and `szDevice` does not. Off Windows the same question is
-/// answered by [`super::monitors`], which parses `xrandr --query`: there is no
-/// API in this crate to ask, so it asks a program.
-#[expect(
-    clippy::cast_sign_loss,
-    clippy::cast_possible_truncation,
-    reason = "a monitor rectangle arrives in Win32's signed pixels and a Monitor holds unsigned extents"
-)]
-pub(crate) fn enumerate_monitors() -> Result<Vec<Monitor>, String> {
-    use std::ptr;
+/// One monitor as `GetMonitorInfoW` describes it.
+pub(crate) struct ActiveMonitor {
+    /// `szDevice`, `\\.\DISPLAY1`.
+    pub(crate) device: String,
+    /// `rcMonitor`, in virtual-screen coordinates, which are physical pixels
+    /// for a per-monitor DPI aware process; see `docs/platforms.md` for what
+    /// makes this one aware.
+    pub(crate) rect: RECT,
+    pub(crate) primary: bool,
+}
 
-    use windows_sys::Win32::Foundation::{LPARAM, RECT, TRUE};
-    use windows_sys::Win32::Graphics::Gdi::{
-        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
-    use windows_sys::core::BOOL;
-
+/// Every active monitor, from `EnumDisplayMonitors` and `GetMonitorInfoW`.
+///
+/// Only Win32, so a caller that must not open COM on its thread can ask too.
+pub(crate) fn active_monitors() -> Result<Vec<ActiveMonitor>, String> {
     #[allow(unsafe_code)]
-    unsafe extern "system" fn enum_callback(
+    unsafe extern "system" fn collect(
         hmonitor: HMONITOR,
         _hdc: HDC,
         _rect: *mut RECT,
         lparam: LPARAM,
     ) -> BOOL {
-        // SAFETY: lparam was set to a valid &mut Vec<HMONITOR> pointer
-        // by the caller below, and this callback runs synchronously on
-        // the same thread within EnumDisplayMonitors.
+        // SAFETY: lparam is the &mut Vec<HMONITOR> passed below, and this
+        // callback runs synchronously on that thread inside
+        // EnumDisplayMonitors, while the Vec is borrowed for nothing else.
         #[allow(unsafe_code)]
-        let monitors = unsafe { &mut *(lparam as *mut Vec<HMONITOR>) };
-        monitors.push(hmonitor);
+        let handles = unsafe { &mut *(lparam as *mut Vec<HMONITOR>) };
+        handles.push(hmonitor);
         TRUE
     }
 
     ensure_dpi_awareness();
     let mut handles: Vec<HMONITOR> = Vec::new();
-
-    // SAFETY: EnumDisplayMonitors with null HDC/RECT enumerates all monitors.
-    // The callback receives a valid lparam pointing to our Vec. The call is
-    // synchronous -- the callback runs on this thread before the function returns.
+    // SAFETY: a null HDC and clip rectangle enumerate every monitor. The
+    // callback gets a pointer to `handles`, which outlives the call, and runs
+    // only before EnumDisplayMonitors returns.
     #[allow(unsafe_code)]
-    let success = unsafe {
+    let ok = unsafe {
         EnumDisplayMonitors(
             ptr::null_mut(),
             ptr::null(),
-            Some(enum_callback),
+            Some(collect),
             (&raw mut handles) as LPARAM,
         )
     };
-    if success == 0 {
+    if ok == 0 {
         return Err("EnumDisplayMonitors failed".to_owned());
     }
+    Ok(handles.into_iter().filter_map(describe).collect())
+}
 
-    let mut monitors = Vec::with_capacity(handles.len());
-    for &hmon in &handles {
-        let mut info: MONITORINFOEXW = {
-            // SAFETY: MONITORINFOEXW is a plain-old-data C struct.
-            // Zeroing it is safe; we set cbSize immediately after.
-            #[allow(unsafe_code)]
-            let zeroed: MONITORINFOEXW = unsafe { std::mem::zeroed() };
-            zeroed
-        };
-        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+/// What `hmonitor` is, or `None` for one that went away since it was listed.
+fn describe(hmonitor: HMONITOR) -> Option<ActiveMonitor> {
+    // SAFETY: MONITORINFOEXW is a plain C struct of integers, for which all
+    // zeros is a valid value.
+    #[allow(unsafe_code)]
+    let mut info: MONITORINFOEXW = unsafe { std::mem::zeroed() };
+    info.monitorInfo.cbSize = u32::try_from(size_of::<MONITORINFOEXW>()).unwrap_or(0);
+    // SAFETY: hmonitor comes from EnumDisplayMonitors, and info is a
+    // MONITORINFOEXW with cbSize set to its size, which GetMonitorInfoW fills
+    // as the extended structure.
+    #[allow(unsafe_code)]
+    let ok = unsafe { GetMonitorInfoW(hmonitor, (&raw mut info).cast::<MONITORINFO>()) };
+    (ok != 0).then(|| ActiveMonitor {
+        device: wide_to_string(&info.szDevice),
+        rect: info.monitorInfo.rcMonitor,
+        primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
+    })
+}
 
-        // SAFETY: hmon is a valid HMONITOR from EnumDisplayMonitors.
-        // info is a properly sized MONITORINFOEXW with cbSize set.
-        // GetMonitorInfoW writes into info and returns TRUE on success.
-        #[allow(unsafe_code)]
-        let ok = unsafe { GetMonitorInfoW(hmon, (&raw mut info).cast::<MONITORINFO>()) };
-        if ok == 0 {
-            continue;
-        }
-
-        let rc = info.monitorInfo.rcMonitor;
-        let device = wide_to_string(&info.szDevice);
-        monitors.push(Monitor {
-            label: display_label(&device, monitors.len()),
-            id: device,
-            x: rc.left,
-            y: rc.top,
-            width: (rc.right - rc.left) as u32,
-            height: (rc.bottom - rc.top) as u32,
-            primary: info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
-        });
-    }
+/// Every monitor Windows has, with the rectangle each occupies.
+///
+/// The `id` is `szDevice` until [`adopt_device_paths`] can improve on it:
+/// `IDesktopWallpaper` addresses a monitor by a device path that survives a
+/// reboot, and `szDevice` does not.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "a monitor rectangle arrives in Win32's signed pixels and a Monitor holds unsigned extents"
+)]
+pub(crate) fn enumerate_monitors() -> Result<Vec<Monitor>, String> {
+    let mut monitors: Vec<Monitor> = active_monitors()?
+        .into_iter()
+        .enumerate()
+        .map(
+            |(
+                index,
+                ActiveMonitor {
+                    device,
+                    rect,
+                    primary,
+                },
+            )| Monitor {
+                label: display_label(&device, index),
+                id: device,
+                x: rect.left,
+                y: rect.top,
+                width: (rect.right - rect.left) as u32,
+                height: (rect.bottom - rect.top) as u32,
+                primary,
+            },
+        )
+        .collect();
     adopt_device_paths(&mut monitors);
     debug!(count = monitors.len(), "enumerated the monitors");
     Ok(monitors)

@@ -1,10 +1,9 @@
 //! Where a finished wallpaper goes.
 //!
-//! A publish is no longer one image: it is a list of monitors, a mode saying how
-//! they relate, and either one picture per screen or one canvas over all of them.
-//! What the sink is handed is [`WallpaperJob`]; what it does with it is the
-//! platform's business, and it is allowed to do less than the mode asked as long
-//! as it says so.
+//! A publish is a list of monitors, a mode saying how they relate, and either
+//! one picture per screen or one canvas over all of them. What the sink is
+//! handed is [`WallpaperJob`]; what it does with it is the platform's business,
+//! and it is allowed to do less than the mode asked as long as it says so.
 //!
 //! Behind a trait so the engine can be soak-tested for simulated weeks without
 //! repainting the desktop of the machine running the tests.

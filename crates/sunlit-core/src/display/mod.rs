@@ -26,7 +26,8 @@ use windows as platform;
 #[cfg(windows)]
 pub(crate) use windows::ensure_dpi_awareness;
 
-/// One output, as xrandr describes a connected one with a mode assigned.
+/// One connected output with a mode assigned, as xrandr describes it. On macOS
+/// it is a display in points.
 ///
 /// The geometry is post-rotation: xrandr reports a rotated output as the shape
 /// it presents, so a portrait monitor is taller than it is wide here and nothing
@@ -63,7 +64,8 @@ pub fn primary_of(outputs: &[Output]) -> Option<&Output> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Monitor {
     /// Stable per connector, and the key a setter needs: the xrandr output name
-    /// on Linux, the display device path on Windows.
+    /// on Linux, the display device path on Windows, the `ColorSync` UUID on
+    /// macOS.
     pub id: String,
     /// What the UI shows. Never used to address anything.
     pub label: String,

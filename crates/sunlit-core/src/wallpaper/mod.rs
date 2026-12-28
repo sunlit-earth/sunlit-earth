@@ -1,12 +1,11 @@
-//! Wallpaper export: where the file goes, how it is encoded, and on Windows the
-//! monitor query and `SystemParametersInfoW` that make it the desktop.
+//! Setting the desktop wallpaper: what a publish is made of, where its files
+//! go, and the setter that makes them the desktop.
 //!
-//! The first two halves are the same everywhere, which is why this module is no
-//! longer Windows-only: every platform with a setter writes the same PNG into
-//! the same directory under its own data directory, and only the act of handing
-//! it to the desktop differs. The Linux side of that act is a table of per-desktop
-//! commands in [`crate::desktop`], because there is no system call to make
-//! there; the Win32 half is here, behind a `cfg`, because it is one.
+//! [`sink`] has the job a publish hands over and the trait it goes through. The
+//! files are the same on every system: PNGs in a directory per publish, under
+//! the app's data directory, which are kept for as long as a screen may show
+//! them. Handing them to the desktop is one file per system: Win32 and COM,
+//! `NSWorkspace`, and on Linux the commands [`crate::desktop`] has a table of.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

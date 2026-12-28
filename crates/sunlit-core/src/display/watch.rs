@@ -1,9 +1,10 @@
 //! Being told that the display layout moved, rather than finding out later.
 //!
-//! One thread per process, blocked on the platform's own notification, calling
-//! a closure once per hint. It has no opinion about what a hint means: whether
-//! anything actually changed is settled by asking [`super::monitors`] again,
-//! which is the engine's job and not this module's.
+//! One watcher per process, waiting for the platform's own notification and
+//! calling a closure once per hint: on a thread of its own on Windows and Linux,
+//! on the main thread's run loop on macOS. It has no opinion about what a hint
+//! means: whether anything actually changed is settled by asking
+//! [`super::monitors`] again, which is the engine's job and not this module's.
 //!
 //! Nothing already in the process could be reused. winit selects `RandR` input on
 //! the root for its own monitor cache and surfaces no event for it, and handles
@@ -25,7 +26,7 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-/// Called once per hint the platform gives, on the watcher's own thread.
+/// Called once per hint the platform gives, on the thread it arrives on.
 ///
 /// It may run for changes that turn out to be nothing, so a consumer has to be
 /// cheap about a hint that leads nowhere.

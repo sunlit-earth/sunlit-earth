@@ -295,7 +295,7 @@ pub(crate) fn set_wallpaper_job(
         let handover = publication.commit(
             screen_ids(),
             Painted::every(screen_ids(), SYSTEM_PARAMETERS),
-        );
+        )?;
         set_wallpaper(&path)?;
         handover.confirm();
         return Ok(String::new());
@@ -306,7 +306,7 @@ pub(crate) fn set_wallpaper_job(
             .canvas()
             .ok_or_else(|| "a view across the screens was asked for without a canvas".to_owned())?;
         let path = publication.write("canvas", &canvas.pixels, canvas.width, canvas.height)?;
-        let handover = publication.commit(screen_ids(), Painted::every(screen_ids(), SPAN));
+        let handover = publication.commit(screen_ids(), Painted::every(screen_ids(), SPAN))?;
         let api = shell::DesktopWallpaperApi::open()?;
         // Windows does the cutting: one file instead of one per screen, and the
         // path it keeps consistent by itself when a monitor is unplugged.
@@ -328,7 +328,7 @@ pub(crate) fn set_wallpaper_job(
         .filter_map(|(monitor, path)| path.map(|path| (monitor, path)))
         .collect();
     // Every screen, since the fallback below paints them all.
-    let handover = publication.commit(screen_ids(), Painted::only(screen_ids()));
+    let handover = publication.commit(screen_ids(), Painted::only(screen_ids()))?;
 
     let api = shell::DesktopWallpaperApi::open()?;
     api.set_position(shell::Position::Fill)?;

@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tracing::debug;
+use tracing::{debug, warn};
 
 #[cfg(any(target_os = "linux", test))]
 mod linux;
@@ -49,12 +49,16 @@ pub(crate) const GENERATIONS_KEPT: usize = 12;
 /// the path they were last given when they come back.
 const ABSENT_KEPT: usize = 4;
 
-/// How many generations no setter confirmed stay, from either end: this many of
-/// the newest, and this many of the oldest.
+/// How many generations no setter confirmed stay for one connected screen, from
+/// either end: this many of the newest, and this many of the oldest. As many
+/// again stay for the screens that are not connected, taken together.
 ///
-/// One of them may be on a screen, because a setter can fail after it has
-/// painted something. Where setters go on failing that is the last one or the
-/// first, whichever got further.
+/// A setter can fail after it has painted something, and nothing says which
+/// screens it got to. So the count for a screen is of the failures that may have
+/// painted it since it was last painted for certain, the publish in flight left
+/// out. Up to twice this many are all kept. Beyond that, a screen loses its file
+/// where the last failure that did paint it is neither among its oldest nor its
+/// newest.
 const UNCONFIRMED_KEPT: usize = 2;
 
 /// The file in a generation's directory that says which screens show it.
@@ -138,7 +142,8 @@ impl Painted {
 /// What a generation's directory says about the publish that wrote it.
 ///
 /// A generation without a readable record was left by an older version, or by a
-/// process that ended while it wrote the images, and may be on any screen.
+/// process that ended while it wrote the images. It may be on any screen, and is
+/// older than every generation with one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
     /// One more than the highest on disk when this was written. The order of
@@ -157,8 +162,17 @@ impl Record {
         toml::from_str(&text).ok()
     }
 
-    fn write(&self, generation: &Path) {
-        crate::files::write_toml(self, &generation.join(RECORD_NAME), "wallpaper record");
+    fn write(&self, generation: &Path) -> Result<(), String> {
+        let path = generation.join(RECORD_NAME);
+        let unfinished = crate::files::unfinished(&path, ".tmp");
+        toml::to_string_pretty(self)
+            .map_err(|e| e.to_string())
+            .and_then(|text| {
+                std::fs::write(&unfinished, text)
+                    .and_then(|()| std::fs::rename(&unfinished, &path))
+                    .map_err(|e| e.to_string())
+            })
+            .map_err(|e| format!("Failed to record the wallpaper's screens: {e}"))
     }
 
     /// The sequence number of the next publish under `root`.
@@ -462,30 +476,41 @@ impl Publication {
     ///
     /// :param connected: the ids of every screen of the session
     /// :param painted: the screens the setter is about to paint
-    pub(crate) fn commit(mut self, connected: Vec<String>, painted: Painted) -> Handover {
-        self.committed = true;
+    /// :returns: an error where the record cannot be written, which removes the
+    ///     publish like any other failed write
+    pub(crate) fn commit(
+        mut self,
+        connected: Vec<String>,
+        painted: Painted,
+    ) -> Result<Handover, String> {
         let handover = Handover {
             sequence: self.dir.parent().map_or(0, Record::next_sequence),
-            dir: std::mem::take(&mut self.dir),
+            dir: self.dir.clone(),
             connected,
             painted,
         };
-        handover.record(false);
+        handover.record(false)?;
+        self.committed = true;
         *PUBLISHED
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             Some(std::mem::take(&mut self.files));
         handover.sweep();
-        handover
+        Ok(handover)
     }
 }
 
 impl Handover {
     /// Record that the setter painted what [`Publication::commit`] was told it
     /// would, and sweep the generations no screen shows any more.
+    ///
+    /// Where that cannot be recorded the publish stays unconfirmed, and nothing
+    /// is swept on the strength of it.
     pub(crate) fn confirm(self) {
-        self.record(true);
-        self.sweep();
+        match self.record(true) {
+            Ok(()) => self.sweep(),
+            Err(e) => warn!("{e}"),
+        }
     }
 
     /// [`Self::confirm`] for a setter that painted other screens than it was
@@ -496,13 +521,13 @@ impl Handover {
         self.confirm();
     }
 
-    fn record(&self, confirmed: bool) {
+    fn record(&self, confirmed: bool) -> Result<(), String> {
         Record {
             sequence: self.sequence,
             confirmed,
             painted: self.painted.clone(),
         }
-        .write(&self.dir);
+        .write(&self.dir)
     }
 
     fn sweep(&self) {
@@ -570,8 +595,8 @@ impl Repainted {
 /// A screen shows the newest generation confirmed for it, or a newer one: the
 /// latest of each setter whose reach may include it, or one that was never
 /// confirmed. What stays is each confirmed generation some connected screen may
-/// show by that rule, at most [`ABSENT_KEPT`] for screens that are gone, at most
-/// twice [`UNCONFIRMED_KEPT`] that no setter confirmed, and the newest `kept`
+/// show by that rule, at most [`ABSENT_KEPT`] for screens that are gone, those
+/// that no setter confirmed within [`UNCONFIRMED_KEPT`], and the newest `kept`
 /// whoever shows them. A desktop has at most a few setters, so the number of
 /// connected screens and those three bound what is on disk.
 ///
@@ -590,19 +615,17 @@ fn sweep_generations(root: &Path, current: &Path, connected: &[String], kept: us
 
     let current_confirmed = Record::read(current).is_some_and(|record| record.confirmed);
     let mut repainted = Repainted::default();
-    // When each screen was last painted by the file times, which is all that
-    // orders a generation without a record against the others.
-    let mut painted_at: HashMap<String, std::time::SystemTime> = HashMap::new();
     let mut keep: HashSet<&Path> = HashSet::from([current]);
-    let mut unconfirmed: Vec<&Path> = Vec::new();
+    // Each with the connected screens that may show it.
+    let mut unconfirmed: Vec<(&Path, Vec<&String>)> = Vec::new();
     let mut removable: Vec<&Path> = Vec::new();
     let (mut newest, mut absent) = (0, 0);
     for dir in &generations {
         // Nothing can show a generation that holds no image.
-        let Some(modified) = generation_modified(dir) else {
+        if generation_modified(dir).is_none() {
             removable.push(dir);
             continue;
-        };
+        }
         let record = Record::read(dir);
         let failed = record.as_ref().is_some_and(|record| !record.confirmed);
         if failed || current_confirmed {
@@ -617,23 +640,27 @@ fn sweep_generations(root: &Path, current: &Path, connected: &[String], kept: us
 
         let Some(Record { painted, .. }) = record else {
             // Every record has been seen by now, since they all rank higher.
-            let may_show = |screen| painted_at.get(screen).is_none_or(|at| *at < modified);
-            if connected.iter().any(may_show) {
-                unconfirmed.push(dir);
+            let showing: Vec<&String> = connected
+                .iter()
+                .filter(|screen| !repainted.screens.contains(*screen))
+                .collect();
+            if !showing.is_empty() {
+                unconfirmed.push((dir, showing));
             }
             continue;
         };
         let shown = repainted.any_may_show(&painted);
+        let showing: Vec<&String> = connected
+            .iter()
+            .filter(|screen| repainted.may_show(screen, &painted))
+            .collect();
         if failed {
-            if shown {
-                unconfirmed.push(dir);
+            if shown && dir != current {
+                unconfirmed.push((dir, showing));
             }
             continue;
         }
-        if connected
-            .iter()
-            .any(|screen| repainted.may_show(screen, &painted))
-        {
+        if !showing.is_empty() {
             keep.insert(dir);
         } else if shown {
             absent += 1;
@@ -641,15 +668,23 @@ fn sweep_generations(root: &Path, current: &Path, connected: &[String], kept: us
                 keep.insert(dir);
             }
         }
-        for screen in &painted.screens {
-            let at = painted_at.entry(screen.clone()).or_insert(modified);
-            *at = modified.max(*at);
-        }
         repainted.add(painted);
     }
-    let oldest = unconfirmed.len().saturating_sub(UNCONFIRMED_KEPT);
-    keep.extend(unconfirmed.iter().take(UNCONFIRMED_KEPT));
-    keep.extend(unconfirmed.iter().skip(oldest));
+
+    let mut keep_ends = |of: &dyn Fn(&[&String]) -> bool| {
+        let dirs: Vec<&Path> = unconfirmed
+            .iter()
+            .filter(|(_, showing)| of(showing))
+            .map(|(dir, _)| *dir)
+            .collect();
+        let oldest = dirs.len().saturating_sub(UNCONFIRMED_KEPT);
+        keep.extend(dirs.iter().take(UNCONFIRMED_KEPT));
+        keep.extend(dirs.iter().skip(oldest));
+    };
+    for screen in connected {
+        keep_ends(&|showing| showing.contains(&screen));
+    }
+    keep_ends(&|showing| showing.is_empty());
 
     for generation in removable {
         if keep.contains(generation) {
@@ -923,7 +958,10 @@ pub(crate) mod tests {
                     .expect("write an image");
             }
             let files = publication.files.clone();
-            publication.commit(Vec::new(), Painted::default()).confirm();
+            publication
+                .commit(Vec::new(), Painted::default())
+                .expect("the record")
+                .confirm();
             files
         };
 
@@ -962,7 +1000,8 @@ pub(crate) mod tests {
                         confirmed: true,
                         painted: Painted::only(connected.to_vec()),
                     }
-                    .write(&publication.dir);
+                    .write(&publication.dir)
+                    .expect("the record");
                     publication.dir.clone()
                 })
                 .collect()
@@ -983,6 +1022,21 @@ pub(crate) mod tests {
         let dated = make(3);
         sweep_generations(scratch.dir(), &dated[0], &connected, 2);
         assert_eq!(standing(&dated), [true, false, true]);
+    }
+
+    #[test]
+    fn a_publish_that_cannot_be_recorded_fails_and_leaves_nothing_behind() {
+        let scratch = Scratch::new("unrecorded");
+        let shown = publish(&["only"], &["only"], Setter::Took);
+        let mut publication = begin_publication().expect("a generation");
+        publication
+            .write("0", &pixels(1, 1, [0, 0, 255, 255]), 1, 1)
+            .expect("write an image");
+        std::fs::create_dir(publication.dir.join(RECORD_NAME)).expect("stand in the way");
+        let refused = publication.commit(vec!["only".to_owned()], Painted::default());
+        assert!(refused.is_err());
+        assert_eq!(generation_dirs(scratch.dir()), [shown.as_path()]);
+        assert_eq!(published_wallpaper_files().unwrap(), [shown.join("0.png")]);
     }
 
     #[test]
@@ -1081,7 +1135,9 @@ pub(crate) mod tests {
         publication
             .write("0", &pixels(2, 2, [0, 0, 255, 255]), 2, 2)
             .expect("write an image");
-        let handover = publication.commit(ids(connected), Painted::only(ids(painted)));
+        let handover = publication
+            .commit(ids(connected), Painted::only(ids(painted)))
+            .expect("the record");
         let dir = handover.dir.clone();
         if setter == Setter::Took {
             handover.confirm();
@@ -1131,7 +1187,7 @@ pub(crate) mod tests {
             assert!(shown.exists(), "failure {round} swept what is on screen");
             assert!(failed.exists(), "the setter may have got part of the way");
             assert!(
-                count(&scratch) <= 1 + 2 * UNCONFIRMED_KEPT,
+                count(&scratch) <= 2 + 2 * UNCONFIRMED_KEPT,
                 "failure {round}"
             );
         }
@@ -1155,6 +1211,47 @@ pub(crate) mod tests {
         }
         publish(&both, &["right"], Setter::Took);
         assert!(!partial.exists());
+    }
+
+    /// Failures that only another screen can still show do not cost a screen the
+    /// file a failed setter gave it, and neither does the publish in flight.
+    #[test]
+    fn older_failures_do_not_push_out_the_one_a_screen_shows() {
+        let _scratch = Scratch::new("failures_apart");
+        let ids = |screens: &[&str]| screens.iter().map(|&id| id.to_owned()).collect();
+        let run = |connected: &[&str], painted: Painted, setter: Setter| -> PathBuf {
+            let mut publication = begin_publication().expect("a generation");
+            let path = publication
+                .write("0", &pixels(1, 1, [0, 0, 255, 255]), 1, 1)
+                .expect("write an image");
+            let handover = publication
+                .commit(ids(connected), painted)
+                .expect("the record");
+            if setter == Setter::Took {
+                handover.confirm();
+            }
+            path
+        };
+        let docked = ["laptop", "desk"];
+        let all = |connected: &[&str]| Painted::every(ids(connected), "one image");
+        run(&docked, all(&docked), Setter::Took);
+        run(&docked, all(&docked), Setter::Failed);
+        run(&docked, all(&docked), Setter::Failed);
+        run(&["laptop"], all(&["laptop"]), Setter::Took);
+        let shown = run(&["laptop"], all(&["laptop"]), Setter::Failed);
+        for _ in 1..2 * UNCONFIRMED_KEPT {
+            run(&["laptop"], all(&["laptop"]), Setter::Failed);
+        }
+
+        let desk_alone = Painted {
+            screens: ids(&["desk"]),
+            elsewhere: Some(Elsewhere {
+                setter: "one image".to_owned(),
+                left_alone: ids(&["laptop"]),
+            }),
+        };
+        run(&docked, desk_alone, Setter::Took);
+        assert!(shown.exists(), "the laptop still shows it");
     }
 
     /// Generations an older version left carry no record of their screens.
@@ -1224,14 +1321,20 @@ pub(crate) mod tests {
         first
             .write("0", &pixels(2, 2, [255, 0, 0, 255]), 2, 2)
             .unwrap();
-        first.commit(Vec::new(), Painted::default()).confirm();
+        first
+            .commit(Vec::new(), Painted::default())
+            .expect("the record")
+            .confirm();
 
         let mut second = begin_publication().expect("a generation");
         let newest = second
             .write("0", &pixels(2, 2, [0, 0, 255, 255]), 2, 2)
             .expect("the newest file");
         let newest_dir = second.dir.clone();
-        second.commit(Vec::new(), Painted::default()).confirm();
+        second
+            .commit(Vec::new(), Painted::default())
+            .expect("the record")
+            .confirm();
 
         // The in-process record still names what was just written.
         assert_eq!(published_wallpaper_files().unwrap(), vec![newest.clone()]);
@@ -1275,6 +1378,11 @@ pub(crate) mod tests {
             };
             let mut connected = SCREENS.to_vec();
             let mut log = Vec::new();
+            // Failures in a row, and those since each screen was last painted
+            // for certain. Past the cap the sweep promises a screen nothing, and
+            // screens that are gone share one cap.
+            let mut streak = 0;
+            let mut failures: HashMap<&str, usize> = HashMap::new();
             for _ in 0..40 {
                 if draw(3) == 0 {
                     connected = SCREENS.into_iter().filter(|_| draw(2) == 0).collect();
@@ -1301,14 +1409,44 @@ pub(crate) mod tests {
                 let path = publication
                     .write("0", &pixels(1, 1, [0, 0, 255, 255]), 1, 1)
                     .expect("write an image");
-                let handover = publication.commit(ids(&connected), painted);
-                let failed = draw(8) == 0;
-                log.push((connected.clone(), setter, failed));
-                if !failed {
-                    let reached = if setter == 2 { SCREENS.to_vec() } else { given };
-                    shows.extend(reached.into_iter().map(|screen| (screen, path.clone())));
+                let handover = publication
+                    .commit(ids(&connected), painted)
+                    .expect("the record");
+                let reached = if setter == 2 {
+                    SCREENS.to_vec()
+                } else {
+                    given.clone()
+                };
+                let failed = streak < 2 && draw(3) == 0;
+                let hit: Vec<&str> = reached
+                    .into_iter()
+                    .filter(|_| !failed || draw(2) == 0)
+                    .collect();
+                log.push((connected.clone(), setter, failed, hit.clone()));
+                shows.extend(hit.into_iter().map(|screen| (screen, path.clone())));
+                if failed {
+                    streak += 1;
+                    for screen in SCREENS {
+                        *failures.entry(screen).or_default() += 1;
+                    }
+                } else {
+                    streak = 0;
+                    for screen in given {
+                        failures.remove(screen);
+                    }
                     handover.confirm();
                 }
+                let past = |screen: &str| {
+                    failures
+                        .get(screen)
+                        .is_some_and(|&n| n > 2 * UNCONFIRMED_KEPT)
+                };
+                let gone_past = SCREENS
+                    .iter()
+                    .any(|screen| !connected.contains(screen) && past(screen));
+                shows.retain(|screen, _| {
+                    !past(screen) && (connected.contains(screen) || !gone_past)
+                });
                 for (screen, image) in &shows {
                     assert!(
                         image.exists(),
@@ -1318,7 +1456,8 @@ pub(crate) mod tests {
                 // A connected screen shows its own latest, or one of either
                 // setter whose reach is not known.
                 let bound = GENERATIONS_KEPT + 3 * SCREENS.len() + ABSENT_KEPT;
-                assert!(count(&scratch) <= bound + 2 * UNCONFIRMED_KEPT);
+                let unconfirmed = 2 * UNCONFIRMED_KEPT * (SCREENS.len() + 1) + 1;
+                assert!(count(&scratch) <= bound + unconfirmed);
             }
         }
     }

@@ -91,7 +91,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
     }
     let connected: Vec<String> = job.monitors.iter().map(|m| m.id.clone()).collect();
     // Every screen, since the anchor's picture may go to all of them.
-    let handover = publication.commit(connected.clone(), Reached::only(connected.clone()));
+    let handover = publication.commit(connected.clone(), Reached::only(connected.clone()))?;
 
     let painted = on_main_thread(assignments, anchor)?;
     info!(screens = painted.painted, "set a wallpaper per screen");

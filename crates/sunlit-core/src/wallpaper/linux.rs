@@ -98,7 +98,7 @@ fn write_placement(
                 .ok_or_else(|| "this publish has no image for its own anchor".to_owned())?;
             let by_position = in_layout_order(placed);
             let painted = painted_by(backend, &screens, &untouched);
-            let handover = publication.commit(screens, painted);
+            let handover = publication.commit(screens, painted)?;
             let placement = Placement {
                 per_monitor,
                 untouched,
@@ -114,7 +114,7 @@ fn write_placement(
             })?;
             let path = publication.write("canvas", &canvas.pixels, canvas.width, canvas.height)?;
             let painted = painted_by(backend, &screens, &[]);
-            let handover = publication.commit(screens, painted);
+            let handover = publication.commit(screens, painted)?;
             let placement = Placement {
                 per_monitor: Vec::new(),
                 untouched: Vec::new(),
@@ -133,7 +133,7 @@ fn write_placement(
                 frame.height,
             )?;
             let painted = painted_by(backend, &screens, &[]);
-            let handover = publication.commit(screens, painted);
+            let handover = publication.commit(screens, painted)?;
             Ok((Placement::single(path), handover))
         }
     }
@@ -338,10 +338,12 @@ mod tests {
                 single: path,
                 spanned: false,
             };
-            let handover = publication.commit(
-                ids(connected),
-                painted_by(&self.backend, &ids(connected), &placement.untouched),
-            );
+            let handover = publication
+                .commit(
+                    ids(connected),
+                    painted_by(&self.backend, &ids(connected), &placement.untouched),
+                )
+                .expect("the record");
 
             let listing = self.images.keys().cloned().collect::<Vec<_>>().join("\n");
             for command in self.backend.commands(&placement, &listing) {

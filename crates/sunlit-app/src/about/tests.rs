@@ -5,7 +5,7 @@ use super::*;
 /// Install the testing backend for this thread, once.
 ///
 /// `set_platform` panics on a second call, and the platform is
-/// thread-local, so the flag is too. `tests/slint_ui.rs` guards its own
+/// thread-local, so the flag is too. `tests/slint_ui/` guards its own
 /// windows the same way; the two targets are separate processes.
 fn init() {
     thread_local! {

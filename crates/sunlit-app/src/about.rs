@@ -185,7 +185,7 @@ enum BlockKind {
 
 impl BlockKind {
     /// The number the tab's three branches compare against. The layout test in
-    /// `slint_ui.rs` drives all three, which is what keeps the two sides
+    /// `tests/slint_ui/about.rs` drives all three, which is what keeps the two sides
     /// agreeing about them.
     const fn tag(self) -> i32 {
         match self {

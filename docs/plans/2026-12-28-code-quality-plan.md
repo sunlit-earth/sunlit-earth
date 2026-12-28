@@ -231,6 +231,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 19. **`replace_monitors` and `is_on_screen` moved without re-exports** (A2), since those would bring the cycles back. `user_part` stays in `activation`, where it is in no cycle.
 20. **Rendering is a component of the settings panel too** (A2), with its lists and callbacks instead of a settings struct.
 21. **The split commits of A2 are not pure moves.** They carry imports, visibility, paths, and two small functions, `auto_refresh::follow_window` and `eclipse::show_year`, that hold lines moved out of others.
+22. **C4 starts before G is merged.** It needs C2 and shares no file with G except `mod` and `use` lines in `engine/`, which wait for G's merge.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -245,6 +246,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | A2 | 1 | 0 | 3 | A new case checks that every row of every settings group reaches the window's callback; stale names in comments and documents corrected. Positions and sizes of all elements equal in 16 window states |
 | C1 | 1 | 1 | 1 | The sweep missed screens that XFCE paints while they are unplugged, and a clock set back. Both fixed |
 | C1 | 2 | 0 | 4 | Two fixed (a simpler rule for generations without a record, the cap on failed ones) and read by the orchestrator. Two declined, see below |
+| C2 | 1 | 0 | 0 | 27 modules moved, 837 test names on Windows and 835 in WSL unchanged, token streams equal |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 ## Declined findings

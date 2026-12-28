@@ -478,6 +478,12 @@ mod tests {
     const SPAWNER: &str = "sunlit-app/tests/common/process.rs";
     const BINARY: [&str; 3] = ["CARGO_BIN_EXE_sunlit-earth", "SUNLIT_EARTH_BIN", "binary()"];
 
+    /// This module and its tests, which may name every token.
+    const THIS_MODULE: [&str; 2] = [
+        "sunlit-core/src/user_state.rs",
+        "sunlit-core/src/user_state/tests.rs",
+    ];
+
     /// The one file that may claim user state.
     const CLAIMANT: &str = "sunlit-app/src/main.rs";
 
@@ -687,7 +693,7 @@ fn a_second_claim() {}",
                     "{name} claims user state, which only {CLAIMANT} does"
                 ));
             }
-            if name == "sunlit-core/src/user_state.rs" {
+            if THIS_MODULE.contains(&name.as_str()) {
                 continue;
             }
             for token in TOKENS {

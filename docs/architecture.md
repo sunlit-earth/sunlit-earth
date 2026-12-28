@@ -366,7 +366,7 @@ The budget is a function of the texture resolution rather than one constant (`en
 
 ## Environment knobs
 
-All `SUNLIT_EARTH_*` variables that carry a value go through `sunlit_platform::env_override`, which core re-exports, which treats unset and blank the same.
+All `SUNLIT_EARTH_*` variables that carry a value go through `sunlit_platform::env_override`, re-exported by core, which treats unset and blank the same.
 
 The data folder, the config file, the caches and the metrics folder, the four locations `SUNLIT_EARTH_DATA_DIR`, `SUNLIT_EARTH_CONFIG`, `SUNLIT_EARTH_CACHE_DIR` and `SUNLIT_EARTH_METRICS_DIR` move, are resolved in one place, `sunlit_platform::user_state`, which also guards the state that is not a path: the start on login entry, the browser and file manager opener, and the desktop wallpaper. It answers only once the process has claimed user state, which the binary's `main` does as its first statement, for every mode and subcommand, and which the library and the tests never do. Unclaimed, it panics before it reads a variable, so a test that resolves the user's config fails rather than writing it; see "User state" in [testing.md](testing.md#conventions).
 

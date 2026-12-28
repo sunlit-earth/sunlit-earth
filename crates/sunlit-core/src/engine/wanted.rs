@@ -2,8 +2,9 @@
 //! preview and the waiting exports want.
 
 use super::Engine;
+use super::drag::Watched;
 use super::excursion::Excursion;
-use super::tile_loader::{View, Watched};
+use super::tile_loader::View;
 use crate::params::OutputParams;
 use crate::renderer::residency::{Output, surfaces_for};
 use crate::scene::framing::{self, Framing};

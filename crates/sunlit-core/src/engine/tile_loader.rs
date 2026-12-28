@@ -26,13 +26,12 @@
 //! taken, the one wanted longest ago first, and only when a layer is needed.
 
 use std::collections::{HashMap, HashSet};
-use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, bounded};
 use tracing::{debug, error, info, warn};
 
 use crate::assets::tiles::{Geometry, Pack, PackKind};
@@ -40,9 +39,13 @@ use crate::config::TEXTURE_RESOLUTIONS;
 use crate::notify::NotifyFn;
 use crate::renderer::Renderer;
 use crate::renderer::residency::{Drag, Output, Request, Residency, Surfaces, Wanted};
-use crate::renderer::tiles::{CellLevels, TileId, TileLayers, TileTexels, TileUpload, decode_tile};
-use crate::scene::camera::CameraParams;
-use crate::thread_priority;
+use crate::renderer::tiles::{CellLevels, TileId, TileLayers, TileUpload};
+
+mod worker;
+
+pub(super) use worker::LoaderConfig;
+pub use worker::TileGate;
+use worker::{Loaded, Shared, Slot, work};
 
 /// Bytes of tiles the engine hands the queue per tick, and at least one tile:
 /// about 160 BC7 tiles, 1.7 ms through this machine's GPU, or 40 RGBA8 ones,
@@ -128,129 +131,6 @@ pub(super) struct View<'a> {
     pub drag: Option<Drag>,
 }
 
-/// How long the camera may rest between two moves of one drag. A drag ends
-/// when it has rested this long, and the wanted set goes back to the 1 px
-/// threshold. The app sends a move per pointer event while a hand moves the
-/// globe, a few to a few tens of milliseconds apart.
-pub(super) const DRAG_PAUSE: Duration = Duration::from_millis(100);
-
-/// Whether the view is in motion, and how fast the camera moves, from the
-/// moves of its longitude and latitude and of the Sun's direction that the
-/// engine's draws see, on the injected clock. The Sun moving counts like the
-/// camera moving, which is what an excursion does, so Blend mode wants the
-/// coarse set while one runs; the rate is the camera's alone.
-///
-/// A move is part of a drag when it comes within [`DRAG_PAUSE`] of the end of
-/// the tick that drew the move before it, or of the first sight of the
-/// camera, so a camera set once after a rest, by a click or a preset, is not
-/// one. The pause runs from the end of that tick, its readback included,
-/// rather than from the move itself because a frame shows at most one move:
-/// on an adapter that takes longer to draw and read back a frame than the
-/// pause, a drag's moves queue behind it, and the next one drawn follows it
-/// at once. The rate is the move's over the time since
-/// the one before; moves seen at the same instant are measured together at
-/// the next that is not.
-#[derive(Debug, Default)]
-pub(super) struct DragWatch {
-    /// Where the camera and the Sun were at the last measured move, and
-    /// when it was seen.
-    last: Option<(f32, f32, glam::Vec3, Duration)>,
-    /// When the tick that drew the last move ended.
-    drawn: Duration,
-    /// The last observation saw a move that no draw has ended on yet.
-    undrawn: bool,
-    drag: Option<Drag>,
-    watched: Watched,
-    /// What is watched changed, and the next observation is where the view
-    /// stands rather than a move.
-    rebase: bool,
-}
-
-/// What the motion observer watches.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Watched {
-    /// The camera the settings hold, without the Sun.
-    #[default]
-    Held,
-    /// The camera a running excursion resolves under its sky, and its Sun.
-    Run,
-}
-
-impl DragWatch {
-    /// Watch `watched` from the next observation on. A change is not a move:
-    /// the held camera and the one a run resolves can be half the globe
-    /// apart, and the Sun is left out of the one and not of the other.
-    pub(super) fn watch(&mut self, watched: Watched) {
-        if watched != self.watched {
-            self.watched = watched;
-            self.rebase = self.last.is_some();
-        }
-    }
-
-    /// The motion in progress with the camera at `camera` and the Sun in
-    /// direction `sun` at `now`, when a draw is about to start.
-    pub(super) fn observe(
-        &mut self,
-        camera: &CameraParams,
-        sun: glam::Vec3,
-        now: Duration,
-    ) -> Option<Drag> {
-        let (longitude, latitude) = (camera.longitude, camera.latitude);
-        let Some((last_longitude, last_latitude, last_sun, at)) = self.last else {
-            self.last = Some((longitude, latitude, sun, now));
-            self.drawn = now;
-            return None;
-        };
-        if std::mem::take(&mut self.rebase) {
-            self.last = Some((longitude, latitude, sun, now));
-            return self.drag;
-        }
-        if (longitude, latitude) == (last_longitude, last_latitude) && sun == last_sun {
-            self.settle(camera, now);
-            return self.drag;
-        }
-        let since = now.saturating_sub(at);
-        if since.is_zero() {
-            return self.drag;
-        }
-        let rest = if self.undrawn {
-            Duration::ZERO
-        } else {
-            now.saturating_sub(self.drawn)
-        };
-        self.drag = (rest <= DRAG_PAUSE).then(|| {
-            let seconds = since.as_secs_f32();
-            let turned = (longitude - last_longitude + 180.0).rem_euclid(360.0) - 180.0;
-            Drag {
-                longitude_rate: turned / seconds,
-                latitude_rate: (latitude - last_latitude) / seconds,
-            }
-        });
-        self.last = Some((longitude, latitude, sun, now));
-        self.undrawn = true;
-        self.drag
-    }
-
-    /// A tick's work ended at `now`.
-    pub(super) fn drawn(&mut self, now: Duration) {
-        if std::mem::take(&mut self.undrawn) {
-            self.drawn = now;
-        }
-    }
-
-    /// End the drag in progress if the camera, at `camera` now, has not
-    /// moved since the tick that drew its last move ended [`DRAG_PAUSE`]
-    /// before `now`. Returns whether one ended.
-    pub(super) fn settle(&mut self, camera: &CameraParams, now: Duration) -> bool {
-        let rested = !self.undrawn
-            && self.last.is_some_and(|(longitude, latitude, _, _)| {
-                (camera.longitude, camera.latitude) == (longitude, latitude)
-            })
-            && now.saturating_sub(self.drawn) >= DRAG_PAUSE;
-        rested && self.drag.take().is_some()
-    }
-}
-
 /// What the tile loader holds, for a client that asks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TileReport {
@@ -297,201 +177,12 @@ impl OpenPack {
     }
 }
 
-/// The slot the engine publishes to and the workers claim from.
-struct Slot {
-    /// The tiles to read, most wanted first, and how many have been claimed.
-    /// Replaced whole by a publish, which starts the claims over; a claim
-    /// takes its tile under the lock, so no worker holds a place in a list
-    /// that has been replaced.
-    jobs: Vec<TileId>,
-    next: usize,
-    /// Claimed and not yet taken back by the engine. A publish leaves them
-    /// out, so a tile is never read twice at once.
-    claimed: HashSet<TileId>,
-    packs: HashMap<PackKind, (Arc<Pack>, u64)>,
-    epoch: u64,
-    /// Whether a blob is decoded to RGBA8 before it is handed back.
-    decode: bool,
-    stopping: bool,
-}
-
-struct Claim {
-    id: TileId,
-    pack: Arc<Pack>,
-    generation: u64,
-    epoch: u64,
-    decode: bool,
-}
-
-impl Slot {
-    /// Whether a worker holds a tile it has not handed back, or has one left
-    /// to claim.
-    fn reading(&self) -> bool {
-        !self.claimed.is_empty()
-            || self.jobs[self.next.min(self.jobs.len())..]
-                .iter()
-                .any(|id| self.packs.contains_key(&id.pack))
-    }
-
-    fn claim(&mut self) -> Option<Claim> {
-        while let Some(&id) = self.jobs.get(self.next) {
-            self.next += 1;
-            let Some((pack, generation)) = self.packs.get(&id.pack) else {
-                continue;
-            };
-            self.claimed.insert(id);
-            return Some(Claim {
-                id,
-                pack: Arc::clone(pack),
-                generation: *generation,
-                epoch: self.epoch,
-                decode: self.decode,
-            });
-        }
-        None
-    }
-}
-
-struct Shared {
-    slot: Mutex<Slot>,
-    /// Signalled by every publish and by the stop.
-    published: Condvar,
-}
-
-impl Shared {
-    fn lock(&self) -> MutexGuard<'_, Slot> {
-        self.slot
-            .lock()
-            .expect("the tile loader's lock is poisoned")
-    }
-
-    /// The next tile to read, waiting while there is none; `None` once the
-    /// loader stops.
-    fn next(&self) -> Option<Claim> {
-        let mut slot = self.lock();
-        loop {
-            if slot.stopping {
-                return None;
-            }
-            if let Some(claim) = slot.claim() {
-                return Some(claim);
-            }
-            slot = self
-                .published
-                .wait(slot)
-                .expect("the tile loader's lock is poisoned");
-        }
-    }
-}
-
-/// One tile read back.
-struct Loaded {
-    id: TileId,
-    generation: u64,
-    epoch: u64,
-    texels: Result<TileTexels, String>,
-}
-
-impl Claim {
-    /// Read the tile's blob, and decode it where the array wants texels, a
-    /// panic in either failing this tile alone.
-    fn read(self) -> Loaded {
-        let Self {
-            id,
-            pack,
-            generation,
-            epoch,
-            decode,
-        } = self;
-        let read = || {
-            let entry = pack
-                .find(id.key)
-                .filter(|entry| !entry.ocean && !entry.whole_face)
-                .ok_or_else(|| format!("{:?} has no blob in its pack", id.key))?;
-            let blob = pack.read(entry).map_err(|e| e.to_string())?;
-            if decode {
-                decode_tile(&blob, pack.layer()).map(TileTexels::Decoded)
-            } else {
-                Ok(TileTexels::Blocks(blob))
-            }
-        };
-        let texels = panic::catch_unwind(AssertUnwindSafe(read))
-            .unwrap_or_else(|_| Err("the read panicked".to_owned()));
-        Loaded {
-            id,
-            generation,
-            epoch,
-            texels,
-        }
-    }
-}
-
 /// What the engine does with a result.
 #[derive(Debug, PartialEq, Eq)]
 enum Admit {
     Upload,
     Fail(String),
     Drop(&'static str),
-}
-
-/// Holds the tile loader's reads while shut.
-///
-/// Open unless someone shuts it, and the app never does: an engine test shuts
-/// it to keep the tiles a frame wants on their way for as long as the case
-/// needs, which no amount of waiting on the workers could make reliable. A
-/// worker holds its claimed tile while it waits, so the tile counts as on its
-/// way.
-#[derive(Clone, Default)]
-pub struct TileGate(Arc<(Mutex<bool>, Condvar)>);
-
-impl TileGate {
-    /// Hold every read that has not started.
-    pub fn shut(&self) {
-        *self.lock() = true;
-    }
-
-    /// Let the reads go on.
-    pub fn open(&self) {
-        *self.lock() = false;
-        self.0.1.notify_all();
-    }
-
-    fn lock(&self) -> MutexGuard<'_, bool> {
-        self.0
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Wait while the gate is shut. Returns `false` when `stopping` says the
-    /// loader is going first.
-    fn pass(&self, stopping: impl Fn() -> bool) -> bool {
-        let mut shut = self.lock();
-        while *shut {
-            if stopping() {
-                return false;
-            }
-            shut = self
-                .0
-                .1
-                .wait_timeout(shut, Duration::from_millis(10))
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .0;
-        }
-        true
-    }
-}
-
-/// How the loader reads.
-pub(super) struct LoaderConfig {
-    /// Whether the tile array is RGBA8, so the workers decode the blocks.
-    pub decode: bool,
-    /// The surface sampler's anisotropy, which the wanted set counts texels
-    /// with.
-    pub anisotropy: u16,
-    /// Worker threads; `tiles::default_threads()` in the engine.
-    pub workers: usize,
-    pub gate: TileGate,
 }
 
 /// The engine's side of the loader, and the handle to its workers. Dropping it
@@ -1062,28 +753,6 @@ impl Drop for TileLoader {
             if worker.join().is_err() {
                 error!("a tile loader thread panicked");
             }
-        }
-    }
-}
-
-/// A worker: claim, read, hand back, until the loader stops.
-fn work(
-    shared: &Shared,
-    results: &Sender<Loaded>,
-    wake: &NotifyFn,
-    poked: &AtomicBool,
-    gate: &TileGate,
-) {
-    thread_priority::lower_current_thread("tile loader");
-    while let Some(claim) = shared.next() {
-        if !gate.pass(|| shared.lock().stopping) {
-            return;
-        }
-        if results.send(claim.read()).is_err() {
-            return;
-        }
-        if !poked.swap(true, Ordering::AcqRel) {
-            wake();
         }
     }
 }

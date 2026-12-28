@@ -9,6 +9,7 @@
 mod automatic;
 mod cloud_worker;
 mod cover;
+mod drag;
 pub mod excursion;
 mod handle;
 mod loading;

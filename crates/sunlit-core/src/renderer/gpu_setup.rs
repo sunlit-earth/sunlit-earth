@@ -715,14 +715,24 @@ const STAR_ATTRIBUTES: [wgpu::VertexAttribute; 2] = [
     },
 ];
 
-/// The globe's shader as the renderer compiles it: the blend functions, then
-/// everything else.
+/// The shader as the renderer compiles it: every section, in one module. WGSL
+/// lets a declaration be used before it is made, so their order is free.
 pub fn shader_source() -> String {
-    format!(
-        "{}\n{}",
+    [
         include_str!("../../shaders/blend.wgsl"),
-        include_str!("../../shaders/sphere.wgsl"),
-    )
+        include_str!("../../shaders/common.wgsl"),
+        include_str!("../../shaders/sky_lens.wgsl"),
+        include_str!("../../shaders/stars.wgsl"),
+        include_str!("../../shaders/moon.wgsl"),
+        include_str!("../../shaders/earth.wgsl"),
+        include_str!("../../shaders/shells.wgsl"),
+        include_str!("../../shaders/eclipse.wgsl"),
+        include_str!("../../shaders/clouds.wgsl"),
+        include_str!("../../shaders/limb.wgsl"),
+        include_str!("../../shaders/sun.wgsl"),
+        include_str!("../../shaders/milky_way.wgsl"),
+    ]
+    .join("\n")
 }
 
 fn create_pipeline(

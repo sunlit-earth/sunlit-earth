@@ -3,14 +3,19 @@
 # really are one command: the suite is #[serial] anyway, and --nocapture is
 # what makes the skip reasons and the memory figures visible.
 e2e = "test --test e2e -- --ignored --test-threads=1 --nocapture"
-# Unit tests only: skips the integration targets in tests/ (engine, soak,
-# golden, shading, render_pipeline, slint_ui) and doc tests. CI runs everything.
-unit = "test --workspace --lib --bins"
+# Unit tests and the `logic` targets: skips every other target in tests/
+# (engine, soak, golden, shading, render_pipeline, slint_ui) and doc tests. CI
+# runs everything. `--lib` would build sunlit-ui's harness although its manifest
+# says `test = false`, so that crate is left out by name.
+unit = "test --workspace --exclude sunlit-ui --lib --bins --test logic"
 # Developer tooling: VM orchestration for the desktop e2e suite.
-xtask = "run -p xtask --"
+xtask = "run --bin xtask --"
 # The app. A plain `cargo run` cannot choose between it and the xtask, and the
 # root manifest is a virtual workspace, which has nowhere to put `default-run`.
-app = "run -p sunlit-earth"
+#
+# Both name the binary and not the package: `-p` resolves features for that
+# package alone and compiles its own copy of every dependency that differs.
+app = "run --bin sunlit-earth"
 
 # Link the Visual C++ runtime into the binary rather than against
 # `vcruntime140.dll`, which a clean Windows does not carry and which otherwise

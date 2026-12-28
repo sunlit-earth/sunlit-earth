@@ -32,16 +32,17 @@ Public beta, with breaking changes still expected. Every release ships Windows (
 ```bash
 cargo build                        # debug; --release for LTO and stripped
 cargo test                         # everything in the workspace
-cargo unit                         # unit tests only (~1 s): no integration targets, no doc tests
-cargo test -p sunlit-core --test engine    # one integration target; also soak, golden, shading, render_pipeline, bc7
-cargo test -p sunlit-earth --test slint_ui
+cargo unit                         # unit tests and the `logic` targets: no other target, no doc tests
+cargo test --test engine           # one target; also logic, soak, golden, shading, render_pipeline, bc7, slint_ui
 cargo clippy --all-targets         # pedantic on; not run in CI, so it is on you
 cargo fmt --check                  # CI gate
 cargo app                          # the app; --software-rendering, --quality <tier>, --texture-resolution <w>
 cargo app -- render --output x.png --width 640 --height 360   # headless render, all three OSes
 cargo app -- displays              # the monitors this session has and the plan they come to; --out <dir> renders it
-SUNLIT_EARTH_UPDATE_GOLDEN=1 cargo test -p sunlit-core --test golden   # regenerate goldens for this adapter
+SUNLIT_EARTH_UPDATE_GOLDEN=1 cargo test --test golden   # regenerate goldens for this adapter
 ```
+
+Leave out `-p <crate>` in this checkout: it resolves features for that one package, so cargo compiles and keeps a second copy of every dependency that comes out different. `--test <target>` and `--bin <name>` select without it. CI and the VM builds, which build one thing, use `-p`.
 
 Building the Linux port from Windows goes through WSL, and every WSL build uses `CARGO_TARGET_DIR=$HOME/sunlit-target-<worktree>`, named after the worktree directory (`main` for the main checkout) and reused for every build of that worktree; `~/sunlit-target` belongs to the xtask and nothing else gets a directory. Remove a worktree's directory with the worktree, run `cargo sweep --maxsize 8GB` over the rest at the end of any session that built in WSL, and keep temporary files out of the distribution's home. `sunlit-app`'s build script refuses a directory another platform has claimed. The commands, the cargo-sweep loop and the occasional vhdx compaction are in `docs/building.md` under "Building through WSL"; README has its own shorter note under "Linux from Windows (WSL)".
 
@@ -156,8 +157,8 @@ docs/                 see the table above
 ## Testing conventions
 
 - Test behavior, not constants: changing a preset or a default must not break a test.
-- Prefer the crate's `tests/` folder for new tests. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
-- Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`.
+- Prefer the crate's `tests/` folder for new tests. Plain logic goes into the `logic` target of `sunlit-core` or `sunlit-earth`, which needs no GPU, engine, window or file and which `cargo unit` runs. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
+- Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`. The xtask is the exception: it is a binary without a library, so all its tests stay in `src/`.
 - When an inline test module grows past about 200 lines, move it to a sibling file: `foo.rs` keeps `#[cfg(test)] mod tests;` and the tests go to `foo/tests.rs`, or to `tests.rs` beside a `mod.rs`. It still reaches private items there.
 - No test resolves user state: `sunlit_core::user_state` panics in a process that has not claimed it, and only `main` claims. A test that wants to see a write holds `scratch_for_this_thread`, and a spawned binary goes through `app_command()`; `docs/testing.md` has the rule under "User state".
 - Float comparisons use `approx::assert_relative_eq!`. GPU tests assert invariants (monotonicity, bounds, visibility), not exact pixels.

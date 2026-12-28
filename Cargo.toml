@@ -33,7 +33,7 @@ toml = "1"
 crc32fast = "1"
 csv = "1"
 dirs = "7"
-resvg = { version = "0.50", default-features = false }
+resvg = { version = "0.49", default-features = false }
 ico = "0.6"
 icns = { version = "0.5", default-features = false, features = ["pngio"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -110,6 +110,46 @@ unsafe_code = "deny"
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
+
+# Proc macros and build tools run for moments, so optimizing them costs more
+# than it returns. The line above outranks `build-override`, so they are named
+# one by one: the most expensive ones to compile, none of which does work in the
+# app on any platform.
+[profile.dev.package]
+bindgen.opt-level = 0
+bytemuck_derive.opt-level = 0
+cc.opt-level = 0
+clang-sys.opt-level = 0
+clap_derive.opt-level = 0
+derive_more-impl.opt-level = 0
+displaydoc.opt-level = 0
+i-slint-core-macros.opt-level = 0
+num_enum_derive.opt-level = 0
+pin-project-internal.opt-level = 0
+prettyplease.opt-level = 0
+proc-macro2.opt-level = 0
+quote.opt-level = 0
+rspolib.opt-level = 0
+serde_derive.opt-level = 0
+serial_test_derive.opt-level = 0
+slint-build.opt-level = 0
+snafu-derive.opt-level = 0
+strum_macros.opt-level = 0
+syn.opt-level = 0
+synstructure.opt-level = 0
+thiserror-impl.opt-level = 0
+toml_edit.opt-level = 0
+tracing-attributes.opt-level = 0
+vtable-macro.opt-level = 0
+windows-implement.opt-level = 0
+windows-interface.opt-level = 0
+yoke-derive.opt-level = 0
+zerocopy-derive.opt-level = 0
+zerofrom-derive.opt-level = 0
+zeroize_derive.opt-level = 0
+zerovec-derive.opt-level = 0
+# Compiles the whole user interface whenever a .slint file changes.
+i-slint-compiler.opt-level = 1
 
 [profile.release]
 lto = true

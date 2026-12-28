@@ -93,7 +93,7 @@ jobs:
 
       - name: Write the manifests
         run: |
-          cargo xtask manifests --version "${TAG#v}" --assets assets --out manifests
+          cargo run -p xtask -- manifests --version "${TAG#v}" --assets assets --out manifests
 
       - uses: actions/upload-artifact@v7
         with:

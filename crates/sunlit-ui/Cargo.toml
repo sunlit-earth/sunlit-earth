@@ -7,6 +7,11 @@ repository.workspace = true
 description = "The Slint user interface of Sunlit Earth, compiled from ui/"
 publish = false
 
+# Generated code and no tests: a harness would compile all of it a second time.
+[lib]
+test = false
+doctest = false
+
 [dependencies]
 slint = { workspace = true, features = ["raw-window-handle-06"] }
 

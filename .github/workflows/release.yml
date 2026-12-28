@@ -201,7 +201,7 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          cargo xtask bundle --platform ${{ matrix.platform }} \
+          cargo run -p xtask -- bundle --platform ${{ matrix.platform }} \
             --exe "$EXE" --out dist --verify
           echo "bundle step took $(( $(date +%s) - start )) s, xtask compile included"
           if ! grep -q '"arch": "${{ matrix.arch }}"' dist/build-info.json; then
@@ -220,7 +220,7 @@ jobs:
           SUNLIT_EARTH_NO_CLOUDS: "1"
         run: |
           set -euo pipefail
-          cargo xtask installer --archive dist/sunlit-earth-*-windows-x86_64.zip \
+          cargo run -p xtask -- installer --archive dist/sunlit-earth-*-windows-x86_64.zip \
             --out dist --verify
           ls -l dist
         shell: bash

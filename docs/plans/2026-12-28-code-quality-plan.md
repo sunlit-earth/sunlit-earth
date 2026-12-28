@@ -227,6 +227,10 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 15. **Generations no setter confirmed are capped before the setter runs** (C1), never confirmed ones. With a sweep only after success, a setter that fails at every refresh would add images without a bound. More than four failures that may have painted a screen since it was last painted for certain can still cost it its file.
 16. **A publish that fails before it is recorded removes its own directory** (C1). It would otherwise look like one of an older version.
 17. **`macos-build.yml` runs after wave 1 already**, because C1 changes `wallpaper/macos.rs`.
+18. **`push_params` is in `time_bar`, not in the window bridge** (A2). It refreshes the bar and the bar uses the bridge, so the place the notes propose would have made a new cycle.
+19. **`replace_monitors` and `is_on_screen` moved without re-exports** (A2), since those would bring the cycles back. `user_part` stays in `activation`, where it is in no cycle.
+20. **Rendering is a component of the settings panel too** (A2), with its lists and callbacks instead of a settings struct.
+21. **The split commits of A2 are not pure moves.** They carry imports, visibility, paths, and two small functions, `auto_refresh::follow_window` and `eclipse::show_year`, that hold lines moved out of others.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -238,6 +242,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
 | A1 | 1 | 0 | 2 | A stale comment and an import order, fixed at the merge. All five mutations of the fix are caught by the new cases |
 | X1 | 1 | 0 | 2 | A comment naming a flag that does not exist, and `dist` timings taken with the cache; both fixed after the merge. The generated job scripts are byte-identical to the former `--no-cache` ones. `cargo xtask dist --target linux` on 4302a08: built and verified in 8m01s |
+| A2 | 1 | 0 | 3 | A new case checks that every row of every settings group reaches the window's callback; stale names in comments and documents corrected. Positions and sizes of all elements equal in 16 window states |
 | C1 | 1 | 1 | 1 | The sweep missed screens that XFCE paints while they are unplugged, and a clock set back. Both fixed |
 | C1 | 2 | 0 | 4 | Two fixed (a simpler rule for generations without a record, the cap on failed ones) and read by the orchestrator. Two declined, see below |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |

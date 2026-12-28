@@ -26,7 +26,8 @@ fn test_the_advanced_controls_are_in_the_tree_only_while_it_is_open() {
             window.set_advanced_open(open);
         }
         let sliders: Vec<_> =
-            ElementHandle::find_by_element_id(&window, "MainWindow::longitude-slider").collect();
+            ElementHandle::find_by_element_id(&window, "CameraPositionGroup::longitude-slider")
+                .collect();
         assert_eq!(
             !sliders.is_empty(),
             window.get_advanced_open(),
@@ -46,9 +47,11 @@ fn test_the_atmosphere_sliders_follow_the_atmosphere_switch() {
             enabled,
             ..window.get_atmosphere()
         });
-        let sliders: Vec<_> =
-            ElementHandle::find_by_element_id(&window, "MainWindow::rayleigh-intensity-slider")
-                .collect();
+        let sliders: Vec<_> = ElementHandle::find_by_element_id(
+            &window,
+            "AtmosphereGroup::rayleigh-intensity-slider",
+        )
+        .collect();
         assert_eq!(
             !sliders.is_empty(),
             enabled,
@@ -69,9 +72,9 @@ fn test_the_cloud_sliders_follow_the_cloud_switch() {
             ..window.get_clouds()
         });
         for id in [
-            "MainWindow::cloud-opacity-slider",
-            "MainWindow::cloud-haze-equator-slider",
-            "MainWindow::cloud-gamma-ocean-slider",
+            "CloudsGroup::cloud-opacity-slider",
+            "CloudsGroup::cloud-haze-equator-slider",
+            "CloudsGroup::cloud-gamma-ocean-slider",
         ] {
             let sliders: Vec<_> = ElementHandle::find_by_element_id(&window, id).collect();
             assert_eq!(
@@ -209,7 +212,7 @@ fn test_the_adapter_line_never_wraps() {
 fn adapter_line_height(window: &MainWindow, renderer_info: &str) -> f32 {
     window.set_renderer_info(renderer_info.into());
     materialize(window);
-    the_element(window, "MainWindow::adapter-line")
+    the_element(window, "RenderingGroup::adapter-line")
         .size()
         .height
 }

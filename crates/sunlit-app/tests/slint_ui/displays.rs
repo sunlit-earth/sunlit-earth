@@ -172,7 +172,7 @@ fn test_a_layout_that_changed_rebuilds_the_displays_group() {
     let screens = sunlit_earth::displays::shared_monitors();
     let both = fabricated_monitors();
 
-    let row = sunlit_earth::displays::replace_monitors(&window, &screens, both.clone(), "DP-2");
+    let row = sunlit_earth::events::replace_monitors(&window, &screens, both.clone(), "DP-2");
     assert_eq!(
         row, 2,
         "the stored screen is the second row after automatic"
@@ -188,7 +188,7 @@ fn test_a_layout_that_changed_rebuilds_the_displays_group() {
 
     // Unplugged: one screen, and the group has nothing left to say.
     let alone = vec![both[0].clone()];
-    let row = sunlit_earth::displays::replace_monitors(&window, &screens, alone.clone(), "DP-2");
+    let row = sunlit_earth::events::replace_monitors(&window, &screens, alone.clone(), "DP-2");
     assert_eq!(
         row, 0,
         "a screen this session no longer has shows as the automatic row"
@@ -205,7 +205,7 @@ fn test_a_layout_that_changed_rebuilds_the_displays_group() {
 
     // Plugged back in: the setting that named it was never overwritten, so the
     // anchor follows its screen back.
-    let row = sunlit_earth::displays::replace_monitors(&window, &screens, both.clone(), "DP-2");
+    let row = sunlit_earth::events::replace_monitors(&window, &screens, both.clone(), "DP-2");
     assert_eq!(row, 2, "the anchor follows its screen back");
     assert_eq!(window.get_display_tiles().iter().count(), 2);
     for id in [
@@ -225,7 +225,7 @@ fn test_a_replaced_layout_highlights_the_stored_anchor() {
 
     let window = create_window();
     let screens = sunlit_earth::displays::shared_monitors();
-    sunlit_earth::displays::replace_monitors(&window, &screens, fabricated_monitors(), "DP-1");
+    sunlit_earth::events::replace_monitors(&window, &screens, fabricated_monitors(), "DP-1");
 
     let tiles: Vec<_> = window.get_display_tiles().iter().collect();
     assert!(

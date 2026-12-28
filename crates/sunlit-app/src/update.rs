@@ -305,7 +305,7 @@ impl UpdateController {
     /// Take one report from the update thread.
     pub fn apply(&self, event: UpdateEvent) {
         if event.manual {
-            crate::ipc::signal(&signal_line(&event.status));
+            crate::signals::signal(&signal_line(&event.status));
         }
         {
             let mut state = self.state.borrow_mut();
@@ -363,7 +363,7 @@ impl UpdateController {
     /// Ask for a check without opening anything, as IPC does.
     pub fn check_now(&self) {
         if let Err(ended) = (self.requests)(Request::CheckNow) {
-            crate::ipc::signal(&signal_line(&UpdateStatus::Failed(ended.to_string())));
+            crate::signals::signal(&signal_line(&UpdateStatus::Failed(ended.to_string())));
         }
     }
 

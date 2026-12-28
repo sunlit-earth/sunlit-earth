@@ -1,0 +1,217 @@
+import { SettingRow, SettingColor, SettingCheck, SettingHeading, SettingGroup } from "../widgets.slint";
+import { LightingSettings, ColorCorrectionSettings } from "../settings.slint";
+
+export component LightingGroup inherits SettingGroup {
+    in-out property <LightingSettings> settings;
+    in property <LightingSettings> defaults;
+    callback edited();
+
+    title: "Lighting";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        terminator-slider := SettingRow {
+            label: "Terminator";
+            hint: "Width of the blend between the day and night maps across the day/night boundary.";
+            minimum: 0.01;
+            maximum: 0.3;
+            value <=> root.settings.terminator-width;
+            default-value: root.defaults.terminator-width;
+            value-text: round(root.settings.terminator-width * 1000) / 1000;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        SettingCheck {
+            text: "Dayside shading";
+            hint: "Shade the daylit half by the Sun's angle instead of laying the map on flat.";
+            checked <=> root.settings.diffuse-shading;
+            toggled => { root.edited(); }
+        }
+
+        diffuse-floor-slider := SettingRow {
+            label: "Floor";
+            hint: "How bright the dimmest shaded daylight still is, so the approach to the terminator does not go black.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.diffuse-floor;
+            default-value: root.defaults.diffuse-floor;
+            value-text: round(root.settings.diffuse-floor * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        diffuse-ramp-slider := SettingRow {
+            label: "Ramp";
+            hint: "How quickly that shading falls off as the surface turns away from the Sun.";
+            indent: 8px;
+            minimum: 0.1;
+            maximum: 1.0;
+            value <=> root.settings.diffuse-ramp;
+            default-value: root.defaults.diffuse-ramp;
+            value-text: round(root.settings.diffuse-ramp * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        spec-shininess-slider := SettingRow {
+            label: "Shininess";
+            hint: "Tightness of the specular highlight the Sun leaves on the oceans; higher makes a smaller, harder glint.";
+            minimum: 10;
+            maximum: 500;
+            value <=> root.settings.spec-shininess;
+            default-value: root.defaults.spec-shininess;
+            value-text: round(root.settings.spec-shininess);
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        spec-intensity-slider := SettingRow {
+            label: "Glint";
+            hint: "Strength of that specular highlight.";
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.spec-intensity;
+            default-value: root.defaults.spec-intensity;
+            value-text: round(root.settings.spec-intensity * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        fresnel-mix-slider := SettingRow {
+            label: "Fresnel mix";
+            hint: "How much the ocean brightens where it turns away from the camera, the way water does at a glancing angle.";
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.fresnel-mix;
+            default-value: root.defaults.fresnel-mix;
+            value-text: round(root.settings.fresnel-mix * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        fresnel-exp-slider := SettingRow {
+            label: "Fresnel extent";
+            hint: "How far in from the limb that glancing-angle brightening reaches.";
+            minimum: 1.0;
+            maximum: 8.0;
+            value <=> root.settings.fresnel-exp;
+            default-value: root.defaults.fresnel-exp;
+            value-text: round(root.settings.fresnel-exp * 10) / 10;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+    }
+}
+
+export component ColorCorrectionGroup inherits SettingGroup {
+    in-out property <ColorCorrectionSettings> settings;
+    in property <ColorCorrectionSettings> defaults;
+    in property <float> day-gamma-value;
+    in property <float> night-gamma-value;
+    callback edited();
+
+    title: "Color Correction";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingHeading {
+            text: "Day Texture";
+            modified: root.settings.day != root.defaults.day;
+            reset => {
+                root.settings.day = root.defaults.day;
+                root.edited();
+            }
+        }
+
+        day-ocean-color := SettingColor {
+            label: "Ocean";
+            hint: "Base color of open water on the day map, before gamma, saturation and lighting. Sea ice keeps its own color.";
+            indent: 8px;
+            value <=> root.settings.day.ocean;
+            default-value: root.defaults.day.ocean;
+            changed => { root.edited(); }
+        }
+
+        day-gamma-slider := SettingRow {
+            label: "Gamma";
+            hint: "Brightness curve of the daylit surface map; below one lifts the shadows, above one deepens them.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.day.gamma;
+            default-value: root.defaults.day.gamma;
+            value-text: round(root.day-gamma-value * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        day-saturation-slider := SettingRow {
+            label: "Saturation";
+            hint: "Colour intensity of the daylit surface map; zero is greyscale.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.day.saturation;
+            default-value: root.defaults.day.saturation;
+            value-text: round(root.settings.day.saturation * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        SettingHeading {
+            text: "Night Texture";
+            modified: root.settings.night != root.defaults.night;
+            reset => {
+                root.settings.night = root.defaults.night;
+                root.edited();
+            }
+        }
+
+        night-ocean-color := SettingColor {
+            label: "Ocean";
+            hint: "Base color of open water on the night map, before gamma and saturation. Lights at sea and sea ice keep their own colors.";
+            indent: 8px;
+            value <=> root.settings.night.ocean;
+            default-value: root.defaults.night.ocean;
+            changed => { root.edited(); }
+        }
+
+        night-gamma-slider := SettingRow {
+            label: "Gamma";
+            hint: "Brightness curve of the city-lights map; below one brings out the sparse lights, above one keeps only the cities.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.night.gamma;
+            default-value: root.defaults.night.gamma;
+            value-text: round(root.night-gamma-value * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+
+        night-saturation-slider := SettingRow {
+            label: "Saturation";
+            hint: "Colour intensity of the city-lights map; zero is greyscale.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.night.saturation;
+            default-value: root.defaults.night.saturation;
+            value-text: round(root.settings.night.saturation * 100) / 100;
+            value-width: 35px;
+            changed => { root.edited(); }
+        }
+    }
+}

@@ -26,9 +26,9 @@ pub(crate) fn resets_offered(window: &MainWindow) -> Vec<String> {
 
 /// The Camera Position rows, which offer no reset however far they move.
 pub(crate) const FIXED_ROWS: [&str; 3] = [
-    "MainWindow::longitude-slider",
-    "MainWindow::latitude-slider",
-    "MainWindow::zoom-slider",
+    "CameraPositionGroup::longitude-slider",
+    "CameraPositionGroup::latitude-slider",
+    "CameraPositionGroup::zoom-slider",
 ];
 
 pub(crate) fn is_fixed(row: &ElementHandle) -> bool {

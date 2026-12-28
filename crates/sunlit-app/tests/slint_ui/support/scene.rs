@@ -9,9 +9,9 @@ use sunlit_earth::{CameraPositionSettings, FramingSettings, MainWindow, ui_callb
 use crate::AA_COUNTS;
 use crate::support::find::{point_in, the_element};
 
-const LONGITUDE_ROW: &str = "MainWindow::longitude-slider";
+const LONGITUDE_ROW: &str = "CameraPositionGroup::longitude-slider";
 
-pub(crate) const SOLAR_TIME_ROW: &str = "MainWindow::solar-time-slider";
+pub(crate) const SOLAR_TIME_ROW: &str = "CameraPositionGroup::solar-time-slider";
 
 /// The camera the window's scene is drawn with at the instant it names.
 pub(crate) fn resolved(window: &MainWindow) -> sunlit_core::scene::camera::CameraParams {

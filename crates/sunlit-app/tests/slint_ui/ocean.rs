@@ -17,8 +17,8 @@ use crate::support::window::create_window;
 /// The two color rows, the day's and the night's.
 fn ocean_rows(window: &MainWindow) -> [ElementHandle; 2] {
     [
-        "MainWindow::day-ocean-color",
-        "MainWindow::night-ocean-color",
+        "ColorCorrectionGroup::day-ocean-color",
+        "ColorCorrectionGroup::night-ocean-color",
     ]
     .map(|id| the_element(window, id))
 }

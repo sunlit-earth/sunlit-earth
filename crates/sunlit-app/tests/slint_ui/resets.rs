@@ -15,7 +15,7 @@ use crate::support::panel::{
     FIXED_ROWS, Part, is_fixed, is_reset_button, move_off_its_value, panel_parts, part_of,
     resets_offered, slider_of, swatch_of,
 };
-use crate::support::window::{create_window, materialize};
+use crate::support::window::{counter, create_window, materialize};
 
 /// Every row of the Advanced section, the sliders' and the colors', in tree
 /// order.
@@ -128,7 +128,7 @@ fn test_moving_one_slider_offers_three_resets() {
     let window = create_window();
     window.set_advanced_open(true);
 
-    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    let row = the_element(&window, "CelestialGroup::sun-glow-slider");
     move_off_its_value(&slider_of(&row));
 
     assert_eq!(
@@ -368,8 +368,8 @@ fn test_a_group_reset_turns_its_switch_back_on() {
     assert!(window.get_atmosphere().enabled);
     assert!(window.get_lighting().diffuse_shading);
     for id in [
-        "MainWindow::cloud-opacity-slider",
-        "MainWindow::rayleigh-intensity-slider",
+        "CloudsGroup::cloud-opacity-slider",
+        "AtmosphereGroup::rayleigh-intensity-slider",
     ] {
         the_element(&window, id);
     }
@@ -388,8 +388,8 @@ fn test_date_time_offers_a_reset_while_overridden() {
         ..window.get_datetime()
     });
     for id in [
-        "MainWindow::custom-hour-slider",
-        "MainWindow::custom-day-slider",
+        "DateTimeGroup::custom-hour-slider",
+        "DateTimeGroup::custom-day-slider",
     ] {
         let row = the_element(&window, id);
         move_off_its_value(&slider_of(&row));
@@ -466,12 +466,55 @@ fn test_a_reset_pushes_the_scene() {
     let counter = Rc::clone(&pushes);
     window.on_sliders_changed(move || counter.set(counter.get() + 1));
 
-    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    let row = the_element(&window, "CelestialGroup::sun-glow-slider");
     let slider = slider_of(&row);
     for label in ["Reset Glare", "Reset Sun", "Reset Celestial"] {
         move_off_its_value(&slider);
         let before = pushes.get();
         press(&window, &the_labeled(&window, label));
         assert_eq!(pushes.get() - before, 1, "'{label}' pushed the scene once");
+    }
+}
+
+/// Every row of every group tells the window that it moved, in both camera
+/// modes: the Date / Time rows through `datetime-edited`, which writes the
+/// instant, and all others through `sliders-changed`.
+#[test]
+fn test_every_row_reaches_the_windows_callback() {
+    let window = create_window();
+    window.set_advanced_open(true);
+    window.set_datetime(DateTimeSettings {
+        use_custom: true,
+        ..window.get_datetime()
+    });
+    window.set_max_day_of_year(365);
+    let (scene_edits, count_scene) = counter();
+    window.on_sliders_changed(count_scene);
+    let (time_edits, count_time) = counter();
+    window.on_datetime_edited(count_time);
+
+    for sun_fixed in [false, true] {
+        let mut position = window.get_camera_position();
+        position.sun_fixed = sun_fixed;
+        window.set_camera_position(position);
+        for group in all_of(&window, "SettingGroup") {
+            let title = group.accessible_label().expect("a group has a title");
+            let rows = group
+                .query_descendants()
+                .match_predicate(|element| part_of(element) == Some(Part::Row))
+                .find_all();
+            assert_eq!(rows.is_empty(), title == "Rendering", "rows in {title}");
+            for row in rows {
+                let before = (*scene_edits.borrow(), *time_edits.borrow());
+                move_row_off_its_value(&row);
+                let after = (*scene_edits.borrow(), *time_edits.borrow());
+                assert_eq!(
+                    (after.0 > before.0, after.1 > before.1),
+                    (title != "Date / Time", title == "Date / Time"),
+                    "{:?} in {title}",
+                    row.id()
+                );
+            }
+        }
     }
 }

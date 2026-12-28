@@ -11,6 +11,7 @@ use crate::camera_controls::{self, EaseField};
 use crate::displays;
 use crate::engine_client::EngineLink;
 use crate::mouse_math;
+use crate::time_bar::push_params;
 use crate::{
     AtmosphereSettings, CameraOrientationSettings, CameraPositionSettings, CameraReset,
     CameraStick, CelestialSettings, CloudCoverSettings, CloudSettings, ColorCorrectionSettings,
@@ -126,7 +127,7 @@ fn register_globe_drag(window: &MainWindow, link: &EngineLink) {
         set_held_longitude(&mut position, longitude);
         position.latitude = latitude;
         win.set_camera_position(position);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 }
 
@@ -393,7 +394,7 @@ fn register_camera_panel(window: &MainWindow, link: &EngineLink) {
             return;
         };
         apply_camera_stick(&win, &stick_eases, stick, x, y, seconds);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -432,7 +433,7 @@ fn register_camera_panel(window: &MainWindow, link: &EngineLink) {
         let mut orientation = win.get_camera_orientation();
         orientation.tilt = camera_controls::roll_by(orientation.tilt, degrees);
         win.set_camera_orientation(orientation);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -466,7 +467,7 @@ fn register_camera_panel(window: &MainWindow, link: &EngineLink) {
         let mut position = win.get_camera_position();
         position.zoom = camera_controls::zoom_by_rate(position.zoom, direction, seconds);
         win.set_camera_position(position);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -476,7 +477,7 @@ fn register_camera_panel(window: &MainWindow, link: &EngineLink) {
             return;
         };
         advance_eases(&win, &eases, seconds);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 }
 
@@ -503,7 +504,7 @@ pub fn register_mouse_callbacks(window: &MainWindow, link: &EngineLink) {
             dy,
         );
         win.set_framing(framing);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -516,7 +517,7 @@ pub fn register_mouse_callbacks(window: &MainWindow, link: &EngineLink) {
         (orientation.yaw, orientation.pitch) =
             mouse_math::apply_orient_drag(orientation.yaw, orientation.pitch, dx, dy);
         win.set_camera_orientation(orientation);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -528,7 +529,7 @@ pub fn register_mouse_callbacks(window: &MainWindow, link: &EngineLink) {
         let mut orientation = win.get_camera_orientation();
         orientation.tilt = mouse_math::apply_tilt_drag(orientation.tilt, dx);
         win.set_camera_orientation(orientation);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -540,7 +541,7 @@ pub fn register_mouse_callbacks(window: &MainWindow, link: &EngineLink) {
         let mut position = win.get_camera_position();
         position.zoom = mouse_math::apply_zoom_scroll(position.zoom, delta);
         win.set_camera_position(position);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 
     let window_weak = window.as_weak();
@@ -554,7 +555,7 @@ pub fn register_mouse_callbacks(window: &MainWindow, link: &EngineLink) {
         };
         crate::time_bar::leave_eclipse(&win);
         apply_preset(&win, preset);
-        engine.push_params(&win);
+        push_params(&win, &engine);
     });
 }
 
@@ -566,7 +567,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
     window.on_sliders_changed(move || {
         if let Some(win) = window_weak.upgrade() {
             update_datetime_labels(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -581,7 +582,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
                 crate::time_bar::leave_eclipse(&win);
             }
             update_datetime_labels(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -597,7 +598,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
             crate::time_bar::leave_eclipse_for_a_new_day(&win, at);
             set_fixed_time(&win, at);
             update_datetime_labels(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -611,7 +612,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
             let switched_to = win.get_camera_position().sun_fixed;
             crate::time_bar::leave_eclipse_as(&win, !switched_to);
             convert_camera_frame(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -619,7 +620,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
     let engine = link.clone();
     window.on_msaa_changed(move || {
         if let Some(win) = window_weak.upgrade() {
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -627,7 +628,7 @@ pub fn register_change_callbacks(window: &MainWindow, link: &EngineLink) {
     let engine = link.clone();
     window.on_texture_changed(move || {
         if let Some(win) = window_weak.upgrade() {
-            engine.push_params(&win);
+            push_params(&win, &engine);
         }
     });
 
@@ -665,7 +666,7 @@ pub fn register_action_callbacks(
                 return;
             };
             config::save_config(&read_config_from_window(&win, &engine));
-            engine.push_params(&win);
+            push_params(&win, &engine);
             engine.send(EngineCommand::RenderWallpaperNow);
         });
     }
@@ -735,7 +736,7 @@ fn apply_whole_config(
     if let Some(controls) = AUTO_REFRESH.with(|slot| slot.borrow().upgrade()) {
         controls.follow(window);
     }
-    engine.push_params(window);
+    push_params(window, engine);
 }
 
 /// Wire the Displays group: the mode, the anchor screen, and the diagram.
@@ -834,7 +835,7 @@ pub fn register_auto_refresh_callback(
 
         if win.get_auto_refresh_enabled() && !was_enabled {
             info!("auto-refresh: immediate refresh on enable");
-            engine.push_params(&win);
+            push_params(&win, &engine);
             engine.send(EngineCommand::RenderWallpaperNow);
         }
 

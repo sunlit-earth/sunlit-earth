@@ -371,7 +371,7 @@ fn run_app(cli: Cli, config: &AppConfig, instance: Option<Instance>) -> ExitCode
 
     // The engine started from the config; push once more so anything the UI
     // clamped on the way in (day-of-year, year index) reaches it too.
-    link.push_params(&window);
+    crate::time_bar::push_params(&window, &link);
 
     let viewport_timer = crate::viewport::wire(&window, &link, quality_tier(&cli, config));
     let startup_refresh_timer = start_startup_refresh_timer(&link, first_refresh);

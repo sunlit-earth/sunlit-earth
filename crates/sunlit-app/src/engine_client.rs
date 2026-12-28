@@ -9,8 +9,6 @@ use crossbeam_channel::Sender;
 use sunlit_core::engine::{EngineCommand, ExportError};
 use sunlit_core::memory_report::MemoryReport;
 
-use crate::MainWindow;
-
 /// Everything the UI needs to talk to the engine.
 #[derive(Clone)]
 pub struct EngineLink {
@@ -115,23 +113,5 @@ impl EngineLink {
         replies
             .recv()
             .map_err(|_| "engine stopped before answering".to_owned())
-    }
-
-    /// Read the window into `SceneParams` and push it to the engine.
-    ///
-    /// This is the only path by which UI changes reach the renderer, so every
-    /// change callback ends here instead of poking a redraw. The sliders whose
-    /// number is not their own value read it back from here, which is what
-    /// keeps a label and the renderer on one curve.
-    pub fn push_params(&self, window: &MainWindow) {
-        let params = crate::ui_callbacks::read_params_from_window(window, &self.aa_counts);
-        window.set_zoom_display_distance(sunlit_core::scene::camera::zoom_to_distance(
-            params.camera.zoom,
-        ));
-        window.set_day_gamma_value(params.day_gamma);
-        window.set_night_gamma_value(params.night_gamma);
-        crate::ui_callbacks::update_solar_time_label(window);
-        self.send(EngineCommand::UpdateParams(Box::new(params)));
-        crate::time_bar::refresh(window);
     }
 }

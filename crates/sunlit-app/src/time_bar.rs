@@ -334,6 +334,24 @@ pub fn snap_to_season(day: i64, seasons: &[i64]) -> i64 {
         .unwrap_or(day)
 }
 
+/// Read the window into `SceneParams`, push it to the engine, and show what
+/// follows from it in the window.
+///
+/// This is the only path by which UI changes reach the renderer, so every
+/// change callback ends here instead of poking a redraw. The sliders whose
+/// number is not their own value read it back from here, which is what
+/// keeps a label and the renderer on one curve. The time bar shows the camera
+/// and the time setting, so it is refreshed here too.
+pub fn push_params(window: &MainWindow, link: &EngineLink) {
+    let params = ui_callbacks::read_params_from_window(window, link.aa_counts());
+    window.set_zoom_display_distance(camera::zoom_to_distance(params.camera.zoom));
+    window.set_day_gamma_value(params.day_gamma);
+    window.set_night_gamma_value(params.night_gamma);
+    ui_callbacks::update_solar_time_label(window);
+    link.send(EngineCommand::UpdateParams(Box::new(params)));
+    refresh(window);
+}
+
 /// The kind the window's radio labels choose.
 fn kind_of(view: &TimeBarView) -> ExcursionKind {
     if view.date_kind {
@@ -411,7 +429,7 @@ fn act(window: &MainWindow, link: &EngineLink, action: Action) {
     ) && window.get_camera_position().eclipse_follow
     {
         leave_eclipse(window);
-        link.push_params(window);
+        push_params(window, link);
     }
     let mut view = window.get_time_bar();
     view.rate = next.rate;
@@ -437,7 +455,7 @@ fn set_time(window: &MainWindow, link: &EngineLink, at: OffsetDateTime) {
 fn write_time(window: &MainWindow, link: &EngineLink, at: OffsetDateTime) {
     ui_callbacks::set_fixed_time(window, at);
     ui_callbacks::update_datetime_labels(window);
-    link.push_params(window);
+    push_params(window, link);
     let mut view = window.get_time_bar();
     if view.excursion {
         link.send(EngineCommand::Excursion(ExcursionCommand::End));
@@ -795,7 +813,7 @@ fn register_transport(window: &MainWindow, link: &EngineLink) {
             };
             if step.kind == ExcursionKind::Date && win.get_camera_position().eclipse_follow {
                 leave_eclipse(&win);
-                engine.push_params(&win);
+                push_params(&win, &engine);
             }
             engine.send(EngineCommand::Excursion(ExcursionCommand::Skip(step)));
         }
@@ -815,7 +833,7 @@ fn register_setting(window: &MainWindow, link: &EngineLink) {
             settings.instant = slint::SharedString::new();
             win.set_datetime(settings);
             ui_callbacks::update_datetime_labels(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
             engine.send(EngineCommand::Excursion(ExcursionCommand::End));
             refresh(&win);
         }
@@ -1343,7 +1361,7 @@ fn register_eclipse(window: &MainWindow, link: &EngineLink) {
         };
         if win.get_camera_position().eclipse_follow {
             leave_eclipse(&win);
-            engine.push_params(&win);
+            push_params(&win, &engine);
             return;
         }
         let at = on_screen(&win, OffsetDateTime::now_utc());

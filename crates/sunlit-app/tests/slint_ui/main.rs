@@ -3,7 +3,7 @@
 //! These tests exercise property bindings, callback wiring, conditional
 //! visibility, preset application, and default restoration using the
 //! `i-slint-backend-testing` crate. No GPU or display is required.
-#[path = "../../../sunlit-core/src/test_support.rs"]
+#[path = "../../../sunlit-platform/src/test_support.rs"]
 mod test_support;
 
 mod support;

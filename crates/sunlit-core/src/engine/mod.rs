@@ -162,7 +162,7 @@ struct Engine {
     parked: Vec<Automatic>,
     /// How this session's monitors relate to each other, and which one the plan
     /// is built around. Read only when a wallpaper is published.
-    display_mode: crate::display::layout::DisplayMode,
+    display_mode: sunlit_platform::display::layout::DisplayMode,
     anchor_monitor: Option<String>,
     /// When the monitors are next worth asking for, set by a display-change
     /// hint and pushed out again by every hint that follows it.
@@ -170,12 +170,12 @@ struct Engine {
     /// The last monitor list the engine saw, from a publish or from a recheck.
     /// `None` until one of the two has happened, which is what makes the first
     /// hint an announcement rather than a comparison against nothing.
-    known_monitors: Option<Vec<crate::display::Monitor>>,
+    known_monitors: Option<Vec<sunlit_platform::display::Monitor>>,
     /// The last monitor list the engine saw from any source, the startup
     /// enumeration included, which the preview's anchor screen is resolved
     /// against. Kept apart from `known_monitors`, so the display hint
     /// comparison and its republish rule do not depend on it.
-    preview_monitors: Vec<crate::display::Monitor>,
+    preview_monitors: Vec<sunlit_platform::display::Monitor>,
     /// The anchor screen's size, which the preview is framed for (plan
     /// decision 4), or `None` where no screen is known.
     preview_screen: Option<(u32, u32)>,
@@ -213,7 +213,7 @@ struct Engine {
     /// desktop; `None` publishes them as they fall due.
     cover: Option<cover::CoverGate>,
     /// The cover clients were last told the auto-refresh waits for.
-    last_paused_by: Option<crate::cover::Cover>,
+    last_paused_by: Option<sunlit_platform::cover::Cover>,
     cloud: Option<CloudWorker>,
     /// The transcoder and the month in force, when the globe is drawn from the
     /// cube surface.

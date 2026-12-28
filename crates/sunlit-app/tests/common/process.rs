@@ -381,7 +381,7 @@ pub(crate) fn published_wallpaper_files() -> Result<Vec<PathBuf>, String> {
 /// Every spawn of the app goes through this, so a case cannot forget one of
 /// them; a case that wants a particular config or cache sets that variable
 /// again after it, and the later value wins. The source scan in
-/// `sunlit_core::user_state` fails a spawn written any other way.
+/// `sunlit_platform::user_state` fails a spawn written any other way.
 pub(crate) fn app_command() -> Command {
     let state = isolated_state_dir();
     let mut command = Command::new(binary());

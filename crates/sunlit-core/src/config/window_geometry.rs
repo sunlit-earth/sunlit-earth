@@ -9,7 +9,7 @@
 use tracing::{debug, warn};
 
 use super::{AppConfig, load_config, save_config};
-use crate::display::layout::Rect;
+use sunlit_platform::display::layout::Rect;
 
 /// Save only the window position and size to disk, preserving all other
 /// config values. This is called on window close so geometry is always
@@ -275,7 +275,7 @@ fn frame_at(saved: Rect) -> Frame {
 
 #[cfg(windows)]
 fn fit_to_this_desk(saved: Rect) -> Option<Rect> {
-    crate::display::ensure_dpi_awareness();
+    sunlit_platform::display::ensure_dpi_awareness();
     let screens = screens()?;
     fit(saved, frame_at(saved), &screens)
 }
@@ -303,7 +303,7 @@ const ESTIMATED_FRAME: Frame = Frame {
 /// matters.
 #[cfg(not(windows))]
 fn fit_to_this_desk(saved: Rect) -> Option<Rect> {
-    if let Some(monitors) = crate::display::monitors()
+    if let Some(monitors) = sunlit_platform::display::monitors()
         && !monitors.is_empty()
     {
         let screens: Vec<Screen> = monitors

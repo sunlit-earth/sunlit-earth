@@ -9,9 +9,12 @@ use crate::test_support::ScratchDir;
 #[test]
 fn the_config_file_saved_and_loaded_is_the_one_user_state_names() {
     let dir = ScratchDir::new("config_user_state");
-    let _guard = crate::user_state::scratch_for_this_thread(dir.path());
+    let _guard = sunlit_platform::user_state::scratch_for_this_thread(dir.path());
     let path = config_path().expect("a scratch folder resolves");
-    assert_eq!(Some(path.clone()), crate::user_state::config_file());
+    assert_eq!(
+        Some(path.clone()),
+        sunlit_platform::user_state::config_file()
+    );
     assert!(path.starts_with(dir.path()), "{}", path.display());
 
     let config = AppConfig {
@@ -804,7 +807,7 @@ fn kept_aside(path: &Path) -> Vec<String> {
 #[test]
 fn closing_the_window_keeps_a_config_that_did_not_load() {
     let scratch = ScratchDir::new("config_bad_kept");
-    let _user_state = crate::user_state::scratch_for_this_thread(scratch.path());
+    let _user_state = sunlit_platform::user_state::scratch_for_this_thread(scratch.path());
     let path = config_path().expect("the scratch config");
     let typo = "[sunlit.earth]\nlatitude = 12.0\nlongitude = \"two\"\n";
     fs::write(&path, typo).expect("write the config");

@@ -73,7 +73,7 @@ pub fn format_duration(elapsed: std::time::Duration) -> String {
 }
 
 /// Treat an unset and a blank environment variable the same, matching
-/// `sunlit_core::env_override`.
+/// `sunlit_platform::env_override`.
 pub fn non_blank(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.trim().is_empty())
 }

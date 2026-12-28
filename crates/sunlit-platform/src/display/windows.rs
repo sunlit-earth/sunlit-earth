@@ -59,7 +59,7 @@ pub(super) fn outputs() -> Option<Vec<Output>> {
 /// the call with `ERROR_ACCESS_DENIED`, which is the case where winit got here
 /// first and is the outcome this wants either way, so the return value is not an
 /// error to report.
-pub(crate) fn ensure_dpi_awareness() {
+pub fn ensure_dpi_awareness() {
     use std::sync::Once;
 
     use windows_sys::Win32::UI::HiDpi::{

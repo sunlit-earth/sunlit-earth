@@ -116,10 +116,10 @@ pub fn log_memory_usage(context: &str) {
     }
 }
 
-/// The memory metrics CSV, in the folder [`crate::user_state::metrics_dir`]
+/// The memory metrics CSV, in the folder [`sunlit_platform::user_state::metrics_dir`]
 /// resolves.
 fn metrics_path() -> Option<PathBuf> {
-    Some(crate::user_state::metrics_dir()?.join(METRICS_FILE_NAME))
+    Some(sunlit_platform::user_state::metrics_dir()?.join(METRICS_FILE_NAME))
 }
 
 /// Seconds since the Unix epoch, or 0 if the clock is before it.

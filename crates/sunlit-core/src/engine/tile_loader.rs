@@ -36,10 +36,10 @@ use tracing::{debug, error, info, warn};
 
 use crate::assets::tiles::{Geometry, Pack, PackKind};
 use crate::config::TEXTURE_RESOLUTIONS;
-use crate::notify::NotifyFn;
 use crate::renderer::Renderer;
 use crate::renderer::residency::{Drag, Output, Request, Residency, Surfaces, Wanted};
 use crate::renderer::tiles::{CellLevels, TileId, TileLayers, TileUpload};
+use sunlit_platform::notify::NotifyFn;
 
 mod worker;
 

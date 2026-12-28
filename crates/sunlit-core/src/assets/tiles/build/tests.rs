@@ -366,7 +366,7 @@ fn a_current_pack_still_gets_its_leftovers_swept() {
     let kind = PackKind::Day(1);
     assert!(built(&setup.ensure(kind)));
     let target = pack_path(&setup.cache(), kind);
-    let orphan = crate::files::unfinished(&target, UNFINISHED_SUFFIX);
+    let orphan = sunlit_platform::files::unfinished(&target, UNFINISHED_SUFFIX);
     fs::write(&orphan, b"half a sweep").expect("write");
 
     assert_eq!(setup.ensure(kind), Ensured::Current);
@@ -381,10 +381,10 @@ fn a_build_sweeps_what_an_earlier_one_left_unfinished() {
     let dir = target.parent().expect("a parent").to_owned();
     fs::create_dir_all(&dir).expect("the cache directory");
     let orphans = [
-        crate::files::unfinished(&target, UNFINISHED_SUFFIX),
-        crate::files::unfinished(&target, UNFINISHED_SUFFIX),
+        sunlit_platform::files::unfinished(&target, UNFINISHED_SUFFIX),
+        sunlit_platform::files::unfinished(&target, UNFINISHED_SUFFIX),
     ];
-    let other = crate::files::unfinished(
+    let other = sunlit_platform::files::unfinished(
         &pack_path(&setup.cache(), PackKind::Night),
         UNFINISHED_SUFFIX,
     );

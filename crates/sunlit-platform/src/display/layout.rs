@@ -125,7 +125,7 @@ impl Rect {
     ///
     /// Half-open on the far edges, so a rectangle whose left edge is exactly
     /// this one's right edge shares none.
-    pub(crate) fn overlap_area(&self, other: &Self) -> u64 {
+    pub fn overlap_area(&self, other: &Self) -> u64 {
         let width = self.right().min(other.right()) - i64::from(self.x.max(other.x));
         let height = self.bottom().min(other.bottom()) - i64::from(self.y.max(other.y));
         u64::try_from(width).unwrap_or(0) * u64::try_from(height).unwrap_or(0)
@@ -138,7 +138,7 @@ impl Rect {
 
     /// This rectangle relative to another one's origin.
     #[must_use]
-    pub(crate) fn relative_to(&self, origin: &Self) -> Self {
+    pub fn relative_to(&self, origin: &Self) -> Self {
         Self {
             x: self.x - origin.x,
             y: self.y - origin.y,

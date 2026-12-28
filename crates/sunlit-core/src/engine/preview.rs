@@ -7,10 +7,10 @@ use tracing::{debug, info, warn};
 
 use super::{Engine, EngineEvent};
 use crate::config::QualityTier;
-use crate::display::layout;
 use crate::params::{OutputParams, SceneParams};
 use crate::renderer::RenderOutcome;
 use crate::scene::framing::{self, Framing};
+use sunlit_platform::display::layout;
 
 /// How often the sky state (the sun, the sky rotation, the planets) is
 /// recomputed when rendering live time, unless [`sky_interval`] says the
@@ -73,7 +73,7 @@ impl Engine {
 
     /// Take a monitor list in, from a publish or from a recheck that found a
     /// new layout, for the preview to resolve its anchor screen against.
-    pub(super) fn see_monitors(&mut self, monitors: &[crate::display::Monitor]) {
+    pub(super) fn see_monitors(&mut self, monitors: &[sunlit_platform::display::Monitor]) {
         self.preview_monitors = monitors.to_vec();
         self.update_preview_screen();
     }
@@ -151,7 +151,7 @@ impl Engine {
 /// The size of the screen a wallpaper plan would be anchored to, the one the
 /// preview is framed for, or `None` where the list has no screen with pixels.
 pub(super) fn preview_screen_of(
-    monitors: &[crate::display::Monitor],
+    monitors: &[sunlit_platform::display::Monitor],
     anchor: Option<&str>,
 ) -> Option<(u32, u32)> {
     let anchor = layout::resolve_anchor(monitors, anchor)?;

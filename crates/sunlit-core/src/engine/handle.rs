@@ -59,16 +59,16 @@ pub struct EngineConfig {
     /// Asked before an automatic publish whether another application covers
     /// the desktop, which holds the publish until it is clear. `None` never
     /// holds one.
-    pub cover: Option<Arc<dyn crate::cover::CoverProbe>>,
+    pub cover: Option<Arc<dyn sunlit_platform::cover::CoverProbe>>,
     pub wallpaper: Arc<dyn WallpaperSink>,
     /// How this session's monitors relate to each other.
-    pub display_mode: crate::display::layout::DisplayMode,
+    pub display_mode: sunlit_platform::display::layout::DisplayMode,
     /// The monitor the plan is anchored to; `None` follows the system primary.
     pub anchor_monitor: Option<String>,
     /// The monitors this session has at startup, which the preview is framed
     /// for until a publish or a display change lists them again. Empty where
     /// they are not known, and the preview then frames on its own height.
-    pub monitors: Vec<crate::display::Monitor>,
+    pub monitors: Vec<sunlit_platform::display::Monitor>,
     /// Called on the engine thread for every event. Clients that need to be on
     /// another thread (the UI) forward from here.
     pub on_event: Arc<dyn Fn(EngineEvent) + Send + Sync>,
@@ -135,7 +135,7 @@ impl EngineConfig {
             auto_refresh: None,
             cover: None,
             wallpaper: Arc::new(wallpaper_sink::SystemWallpaper),
-            display_mode: crate::display::layout::DisplayMode::default(),
+            display_mode: sunlit_platform::display::layout::DisplayMode::default(),
             anchor_monitor: None,
             monitors: Vec::new(),
             on_event: Arc::new(|_| {}),

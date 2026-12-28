@@ -32,9 +32,9 @@ use tracing::debug;
 use crate::assets::mailbox::TextureMailbox;
 use crate::assets::tiles::{Geometry, Pack, PackKind};
 use crate::memory_report::{ExpectedTexture, MemoryReport};
-use crate::notify::NotifyFn;
 use crate::params::{OutputParams, SceneParams};
 use crate::scene::sky::{PlanetKind, SkyState};
+use sunlit_platform::notify::NotifyFn;
 
 use frame::{FrameState, build_frame_state};
 use gpu_setup::{

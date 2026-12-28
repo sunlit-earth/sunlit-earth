@@ -275,7 +275,7 @@ fn ensure_as(
     match Pack::open(&path) {
         Ok(pack) if pack.key() == key => {
             drop(pack);
-            crate::files::sweep_unfinished(&path, UNFINISHED_SUFFIX);
+            sunlit_platform::files::sweep_unfinished(&path, UNFINISHED_SUFFIX);
             return Ok(Ensured::Current);
         }
         Ok(_) => info!(path = %path.display(), "the tile pack's key is stale, rebuilding"),
@@ -484,7 +484,7 @@ fn build(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = Unfinished::new(crate::files::unfinished(path, UNFINISHED_SUFFIX));
+    let tmp = Unfinished::new(sunlit_platform::files::unfinished(path, UNFINISHED_SUFFIX));
     let bytes = write_pack(&tmp.0, &header, &jobs, &levels, geometry, cancel)?;
     // Checked before the rename, so a pack whose sources moved under the
     // decode is never put where a reader would open it.
@@ -494,7 +494,7 @@ fn build(
         ));
     }
     tmp.rename_to(path)?;
-    crate::files::sweep_unfinished(path, UNFINISHED_SUFFIX);
+    sunlit_platform::files::sweep_unfinished(path, UNFINISHED_SUFFIX);
 
     let tiles: Vec<_> = jobs
         .iter()

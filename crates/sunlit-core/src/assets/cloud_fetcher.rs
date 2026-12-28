@@ -7,7 +7,7 @@
 //! Two values can be overridden through the environment so tests can point the
 //! fetcher at a local stub server: `SUNLIT_EARTH_CLOUD_URL` and
 //! `SUNLIT_EARTH_CLOUD_POLL_SECS`. The cache folder is
-//! [`crate::user_state::cache_dir`]'s, which `SUNLIT_EARTH_CACHE_DIR` moves.
+//! [`sunlit_platform::user_state::cache_dir`]'s, which `SUNLIT_EARTH_CACHE_DIR` moves.
 
 use std::cell::Cell;
 use std::fs;
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::config::{DEFAULT_TEXTURE_RESOLUTION, TEXTURE_RESOLUTIONS};
-use crate::notify::NotifyFn;
+use sunlit_platform::notify::NotifyFn;
 
 use super::cloud_haze;
 use super::cloud_source::{CloudSource, Download};
@@ -127,7 +127,10 @@ fn resolve_cloud_url(raw: Option<&str>, resolution: u32) -> String {
 
 /// The cloud image URL for `resolution`, honoring `SUNLIT_EARTH_CLOUD_URL`.
 pub fn cloud_url(resolution: u32) -> String {
-    resolve_cloud_url(crate::env_override(ENV_CLOUD_URL).as_deref(), resolution)
+    resolve_cloud_url(
+        sunlit_platform::env_override(ENV_CLOUD_URL).as_deref(),
+        resolution,
+    )
 }
 
 /// Resolve the poll interval from an optional environment override.
@@ -153,12 +156,12 @@ fn resolve_poll_interval(raw: Option<&str>) -> Duration {
 
 /// The configured poll interval, honoring `SUNLIT_EARTH_CLOUD_POLL_SECS`.
 pub fn poll_interval() -> Duration {
-    resolve_poll_interval(crate::env_override(ENV_POLL_SECS).as_deref())
+    resolve_poll_interval(sunlit_platform::env_override(ENV_POLL_SECS).as_deref())
 }
 
-/// The cache directory, as [`crate::user_state::cache_dir`] resolves it.
+/// The cache directory, as [`sunlit_platform::user_state::cache_dir`] resolves it.
 pub fn cache_dir() -> Option<PathBuf> {
-    crate::user_state::cache_dir()
+    sunlit_platform::user_state::cache_dir()
 }
 
 fn load_cache_meta(path: &Path) -> Option<CacheMeta> {
@@ -167,7 +170,7 @@ fn load_cache_meta(path: &Path) -> Option<CacheMeta> {
 }
 
 fn save_cache_meta(meta: &CacheMeta, path: &Path) {
-    crate::files::write_toml(meta, path, "cloud cache meta");
+    sunlit_platform::files::write_toml(meta, path, "cloud cache meta");
 }
 
 /// Write the cached JPEG, reporting whether the entry now holds it.
@@ -336,7 +339,7 @@ impl CloudUpdater {
         cache_dir: Option<PathBuf>,
         resolution: u32,
     ) -> Self {
-        let override_url = crate::env_override(ENV_CLOUD_URL);
+        let override_url = sunlit_platform::env_override(ENV_CLOUD_URL);
         Self::with_override(
             source,
             mailbox,

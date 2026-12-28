@@ -16,10 +16,10 @@ use tracing::{debug, error, info, warn};
 use super::wallpaper_sink::{Frame, JobImages, WallpaperJob};
 use super::wanted::tile_output;
 use super::{CLOUD_WAIT, Engine, EngineEvent, ExportError, ExportLimit, TILE_WAIT, join_notes};
-use crate::display::Monitor;
-use crate::display::layout::{self, Rect};
 use crate::params::OutputParams;
 use crate::scene::framing::{self, Framing, OutputFraming};
+use sunlit_platform::display::Monitor;
+use sunlit_platform::display::layout::{self, Rect};
 
 /// One render a wallpaper is made of: the framing and the size of a group of
 /// screens, or of the canvas the screens span.
@@ -621,7 +621,7 @@ impl Engine {
             }
             ExportReply::File { path, reply } => {
                 let written = pixels.and_then(|pixels| {
-                    Ok(crate::image_file::write_png(
+                    Ok(sunlit_platform::image_file::write_png(
                         &path,
                         &pixels,
                         export.width,

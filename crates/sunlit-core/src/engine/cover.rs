@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, info};
 
-use crate::cover::{Cover, CoverProbe, Coverage};
+use sunlit_platform::cover::{Cover, CoverProbe, Coverage};
 
 /// How often a held publish asks the probe again.
 pub const COVER_RECHECK: Duration = Duration::from_secs(10);
@@ -279,7 +279,7 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
-    use crate::cover::{Cover, Signal};
+    use sunlit_platform::cover::{Cover, Signal};
 
     struct Scripted(Mutex<Coverage>);
 

@@ -22,7 +22,7 @@ use tracing::warn;
 ///
 /// `suffix` is the caller's, because a sweep that removes the leftovers looks
 /// for it: the tile packs use `~`, the wallpaper directory `.tmp`.
-pub(crate) fn unfinished(path: &Path, suffix: &str) -> PathBuf {
+pub fn unfinished(path: &Path, suffix: &str) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
     let mut name = path.as_os_str().to_os_string();
@@ -42,7 +42,7 @@ pub(crate) fn unfinished(path: &Path, suffix: &str) -> PathBuf {
 /// here, and its own rename then fails with a warning; the entry it was building
 /// is the one that just landed, so the next run reads that rather than rebuilding
 /// anything. Orphans that never go away is the worse of the two.
-pub(crate) fn sweep_unfinished(target: &Path, suffix: &str) {
+pub fn sweep_unfinished(target: &Path, suffix: &str) {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return;
     };
@@ -72,7 +72,7 @@ pub(crate) fn sweep_unfinished(target: &Path, suffix: &str) {
 /// settings file it could not write, and losing the write costs the next run
 /// the previous contents rather than anything it cannot rebuild. `what` names
 /// the file in those warnings.
-pub(crate) fn write_toml<T: serde::Serialize>(value: &T, path: &Path, what: &str) {
+pub fn write_toml<T: serde::Serialize>(value: &T, path: &Path, what: &str) {
     let toml_str = match toml::to_string_pretty(value) {
         Ok(s) => s,
         Err(e) => {

@@ -24,7 +24,7 @@ use unsupported as platform;
 use windows as platform;
 
 #[cfg(windows)]
-pub(crate) use windows::ensure_dpi_awareness;
+pub use windows::ensure_dpi_awareness;
 
 /// One connected output with a mode assigned, as xrandr describes it. On macOS
 /// it is a display in points.

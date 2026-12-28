@@ -1,9 +1,9 @@
 use approx::assert_relative_eq;
 
 use super::*;
-use crate::display::Monitor;
-use crate::display::layout::bounds_of;
 use crate::params::SceneParams;
+use sunlit_platform::display::Monitor;
+use sunlit_platform::display::layout::bounds_of;
 
 fn monitor(id: &str, x: i32, y: i32, width: u32, height: u32, primary: bool) -> Monitor {
     Monitor {

@@ -31,7 +31,8 @@ fn in_layout_order(
     placed.into_iter().map(|(_, _, path)| path).collect()
 }
 
-/// Write the files one desktop's reach calls for, and say where they went.
+/// Write the files one desktop's reach calls for, and say where they went. The
+/// setter's success is confirmed on the handover.
 ///
 /// Cutting a canvas is only done for a desktop that addresses monitors
 /// individually. A desktop that can span is handed the canvas whole, and one
@@ -42,9 +43,10 @@ fn in_layout_order(
 fn write_placement(
     job: &WallpaperJob,
     reach: crate::desktop::Reach,
-) -> Result<crate::desktop::Placement, String> {
+) -> Result<(crate::desktop::Placement, crate::wallpaper::Handover), String> {
     use crate::desktop::{Placement, Reach};
 
+    let screens = || -> Vec<String> { job.monitors.iter().map(|m| m.id.clone()).collect() };
     let mut publication = crate::wallpaper::begin_publication()?;
     match reach {
         Reach::PerMonitor => {
@@ -66,28 +68,31 @@ fn write_placement(
                 .anchor
                 .ok_or_else(|| "this publish has no image for its own anchor".to_owned())?;
             let by_position = in_layout_order(placed);
-            publication.commit();
-            Ok(Placement {
+            let painted = per_monitor.iter().map(|(id, _)| id.clone()).collect();
+            let handover = publication.commit(screens(), painted);
+            let placement = Placement {
                 per_monitor,
                 untouched,
                 by_position,
                 single,
                 spanned: false,
-            })
+            };
+            Ok((placement, handover))
         }
         Reach::Spanned if job.mode == DisplayMode::AcrossScreens => {
             let canvas = job.canvas().ok_or_else(|| {
                 "a view across the screens was asked for without a canvas".to_owned()
             })?;
             let path = publication.write("canvas", &canvas.pixels, canvas.width, canvas.height)?;
-            publication.commit();
-            Ok(Placement {
+            let handover = publication.commit(screens(), screens());
+            let placement = Placement {
                 per_monitor: Vec::new(),
                 untouched: Vec::new(),
                 by_position: vec![Some(path.clone())],
                 single: path,
                 spanned: true,
-            })
+            };
+            Ok((placement, handover))
         }
         Reach::Spanned | Reach::OneImage => {
             let frame = job.anchor_image()?;
@@ -97,8 +102,8 @@ fn write_placement(
                 frame.width,
                 frame.height,
             )?;
-            publication.commit();
-            Ok(Placement::single(path))
+            let handover = publication.commit(screens(), screens());
+            Ok((Placement::single(path), handover))
         }
     }
 }
@@ -175,7 +180,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
             return Ok(done());
         }
         Mechanism::Swaybg => {
-            let placement = write_placement(job, backend.reach())?;
+            let (placement, handover) = write_placement(job, backend.reach())?;
             let command = backend
                 .commands(&placement, "")
                 .into_iter()
@@ -186,6 +191,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
                 .parent()
                 .ok_or_else(|| "the wallpaper was written to no directory".to_owned())?;
             swaybg::publish(&command, image_dir, &crate::wallpaper::wallpaper_dir()?)?;
+            handover.confirm();
             tracing::info!(
                 path = %placement.single.display(),
                 "wallpaper set through a swaybg of our own"
@@ -193,17 +199,21 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
             return Ok(done());
         }
         Mechanism::Portal => {
-            let placement = write_placement(job, backend.reach())?;
+            let (placement, handover) = write_placement(job, backend.reach())?;
             let waiting = portal::publish(&placement.single)?;
+            // Until the dialog is answered the desktop shows what it showed.
+            if waiting.is_none() {
+                handover.confirm();
+            }
             tracing::info!(path = %placement.single.display(), "wallpaper handed to the portal");
-            return Ok([waiting, done()]
+            return Ok([waiting.unwrap_or_default(), done()]
                 .into_iter()
                 .filter(|note| !note.is_empty())
                 .collect::<Vec<_>>()
                 .join("; "));
         }
     }
-    let placement = write_placement(job, backend.reach())?;
+    let (placement, handover) = write_placement(job, backend.reach())?;
 
     let discovered = match backend.discovery() {
         Some(query) => run(&query)?,
@@ -216,6 +226,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
     for command in &commands {
         run(command)?;
     }
+    handover.confirm();
 
     tracing::info!(
         path = %placement.single.display(),

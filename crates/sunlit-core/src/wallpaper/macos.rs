@@ -85,14 +85,22 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
         })
         .collect();
     let anchor = written.anchor.clone();
-    publication.commit();
-
     if assignments.is_empty() {
         return Err("this publish has no image for any screen".to_owned());
     }
+    let connected: Vec<String> = job.monitors.iter().map(|m| m.id.clone()).collect();
+    let handover = publication.commit(
+        connected.clone(),
+        assignments.iter().map(|a| a.key.clone()).collect(),
+    );
 
     let painted = on_main_thread(assignments, anchor)?;
     info!(screens = painted.painted, "set a wallpaper per screen");
+    if !painted.fell_back {
+        handover.confirm_for(painted.keys.clone());
+    } else if painted.refused.is_empty() {
+        handover.confirm_for(connected);
+    }
     Ok(painted.note())
 }
 
@@ -100,6 +108,9 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
 #[derive(Debug, Default)]
 struct Painted {
     painted: usize,
+    /// The keys of the screens painted with their own picture, which is none
+    /// of them where `fell_back` is set.
+    keys: Vec<String>,
     /// Screens the job named that AppKit has no `NSScreen` for.
     unmatched: Vec<String>,
     /// Screens AppKit refused, each with the reason it gave, because a
@@ -140,7 +151,8 @@ impl Painted {
 ///
 /// The bound turns a main thread that never drains its queue into a refusal
 /// rather than a hang. The files are already written and committed, so a
-/// publish that times out leaves the desktop on the previous generation.
+/// publish that times out leaves the desktop on the previous generation, and the
+/// main thread finds this one's files if it takes them after all.
 fn on_main_thread(
     assignments: Vec<Assignment>,
     anchor: Option<PathBuf>,
@@ -217,6 +229,7 @@ fn paint(assignments: &[Assignment], anchor: Option<&Path>) -> Result<Painted, S
         match outcome {
             Ok(()) => {
                 painted.painted += 1;
+                painted.keys.push(assignment.key.clone());
                 // Logged, never asserted: reports on 14, 15 and 26 have
                 // this answering with a directory or another screen's image.
                 debug!(
@@ -290,6 +303,7 @@ fn every_screen(
             Err(error) => {
                 let reason = error.localizedDescription().to_string();
                 warn!(error = %reason, "AppKit would not take the anchor's wallpaper either");
+                painted.refused.push(reason);
             }
         }
     }
@@ -370,7 +384,7 @@ mod tests {
             painted: 2,
             fell_back: true,
             unmatched: vec!["Display 1".to_owned(), "Display 2".to_owned()],
-            refused: Vec::new(),
+            ..Painted::default()
         };
         assert!(
             painted.note().contains("the anchor's picture"),
@@ -382,17 +396,15 @@ mod tests {
         let painted = Painted {
             painted: 1,
             unmatched: vec!["Display 2".to_owned()],
-            refused: Vec::new(),
-            fell_back: false,
+            ..Painted::default()
         };
         assert!(painted.note().contains("named no screen for Display 2"));
         assert!(painted.note().contains("kept the wallpaper they had"));
 
         let painted = Painted {
             painted: 1,
-            unmatched: Vec::new(),
             refused: vec!["Display 1 (built-in)".to_owned()],
-            fell_back: false,
+            ..Painted::default()
         };
         assert!(
             painted
@@ -404,7 +416,7 @@ mod tests {
             painted: 1,
             unmatched: vec!["Display 2".to_owned()],
             refused: vec!["Display 3".to_owned()],
-            fell_back: false,
+            ..Painted::default()
         };
         assert!(painted.note().contains("; "), "{}", painted.note());
     }

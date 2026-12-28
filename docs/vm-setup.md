@@ -228,7 +228,7 @@ directory, no host `~/.cargo`, no host environment. That is the whole point of t
 existing beside `cargo build --release`, which builds whatever this machine's toolchain,
 LLVM, Visual Studio and `RUSTFLAGS` make of the tree and records none of it.
 
-A run of one target is six to ten minutes plus two boots (6m30s for Linux and 9m50s for Windows on 2026-10-01, the verification render's first tile pack build included), measured on this host. Every
+A run of one target is six to ten minutes plus two boots (6m30s for Linux and 9m50s for Windows on 2026-10-01, when a build cache could still shorten it; 8m01s for a cold Linux build on 2026-12-28 with other builds running beside it), the verification render's first tile pack build included, measured on this host. Every
 run downloads and compiles all dependencies, and the release build with fat LTO is five to
 seven minutes of it on the virtual cores a builder gets. `--target all` does both in sequence, one VM at a time, and prints a line
 per target; a failure in one does not stop the other, and the command exits nonzero if

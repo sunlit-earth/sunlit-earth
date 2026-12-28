@@ -229,7 +229,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 |---|---|---|---|---|
 | B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
 | A1 | 1 | 0 | 2 | A stale comment and an import order, fixed at the merge. All five mutations of the fix are caught by the new cases |
-| X1 | 1 | 0 | 2 | A comment naming a flag that does not exist, and `dist` timings taken with the cache; both fixed after the merge. The generated job scripts are byte-identical to the former `--no-cache` ones |
+| X1 | 1 | 0 | 2 | A comment naming a flag that does not exist, and `dist` timings taken with the cache; both fixed after the merge. The generated job scripts are byte-identical to the former `--no-cache` ones. `cargo xtask dist --target linux` on 4302a08: built and verified in 8m01s |
 
 ## Open items
 

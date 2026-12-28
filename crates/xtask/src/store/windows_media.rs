@@ -835,6 +835,7 @@ mod tests {
     use super::*;
     use crate::runner::CommandOutput;
     use crate::runner::fake::FakeRunner;
+    use crate::test_support::Scratch;
 
     #[test]
     fn an_error_page_is_not_mistaken_for_an_iso() {
@@ -965,8 +966,7 @@ mod tests {
 
     #[test]
     fn the_efi_boot_image_is_required_and_the_bios_one_is_not() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_boot_images");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("boot_images");
         std::fs::create_dir_all(dir.join("efi/microsoft/boot")).expect("temp tree");
         let missing = BootImages::locate(&dir).expect_err("no boot image yet");
         assert!(missing.contains("efisys_noprompt.bin"), "{missing}");
@@ -979,7 +979,6 @@ mod tests {
         std::fs::write(dir.join("boot/etfsboot.com"), b"x").expect("write");
         let both = BootImages::locate(&dir).expect("both images are there");
         assert!(both.bios.is_some());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1014,8 +1013,7 @@ mod tests {
         // Every file on a mounted ISO is read-only, Windows copies the
         // attribute along, and `remove_dir_all` over read-only files fails:
         // the transient tree would then be undeletable.
-        let dir = std::env::temp_dir().join("sunlit_xtask_copy_tree");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("copy_tree");
         let from = dir.join("from");
         std::fs::create_dir_all(from.join("efi/microsoft/boot")).expect("temp tree");
         std::fs::write(from.join("setup.exe"), b"setup").expect("write");
@@ -1143,21 +1141,17 @@ mod tests {
         assert_eq!(read, written);
         assert!(SourceMark::from_json("not json").is_err());
         // A record that cannot be read is no record, not a crash.
-        let dir = std::env::temp_dir().join("sunlit_xtask_media_mark");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = Scratch::new("media_mark");
         assert_eq!(read_source_mark(&dir.join("missing.json")), None);
         std::fs::write(dir.join("broken.json"), b"{").expect("write");
         assert_eq!(read_source_mark(&dir.join("broken.json")), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A build that produced an image takes the repack back out: it is the
     /// largest thing in the store that can simply be made again.
     #[test]
     fn a_finished_build_leaves_only_the_download_behind() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_media_discard");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("media_discard");
         let store = Store::new(dir.join("store"));
         std::fs::create_dir_all(store.iso_dir()).expect("temp tree");
         let download = store.windows_iso();
@@ -1191,7 +1185,6 @@ mod tests {
         // nothing to report either.
         discard_install_media(&store);
         assert_eq!(kept_install_media(&store), None);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The mount script is one `powershell.exe` with `$ErrorActionPreference =
@@ -1200,8 +1193,7 @@ mod tests {
     /// tree is the size of the media, so leaving it behind costs 6.6 GB.
     #[test]
     fn a_repack_that_failed_dismounts_the_media_and_leaves_no_tree_behind() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_repack_cleanup");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("repack_cleanup");
         let build_dir = dir.join("build");
         std::fs::create_dir_all(&build_dir).expect("temp tree");
         let store = Store::new(dir.join("store"));
@@ -1232,7 +1224,6 @@ mod tests {
             "{:?}",
             runner.calls()
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1241,9 +1232,7 @@ mod tests {
         // fallible step as packing it, because the file is another copy of the
         // media: the caller deletes it once, for either failure, and this half
         // therefore leaves it where the caller can find it.
-        let dir = std::env::temp_dir().join("sunlit_xtask_install_packed");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp tree");
+        let dir = Scratch::new("install_packed");
         let staged = dir.join("noprompt.iso");
         std::fs::write(&staged, b"packed").expect("write");
 
@@ -1262,7 +1251,6 @@ mod tests {
         install_packed(&staged, &destination).expect("the move");
         assert!(destination.is_file());
         assert!(!staged.exists());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

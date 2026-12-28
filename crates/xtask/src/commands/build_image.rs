@@ -774,6 +774,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     fn store() -> Store {
         Store::new("/srv/vm")
@@ -1015,8 +1016,7 @@ mod tests {
         // every connection afterwards would warn that the host identification
         // changed. Nothing else writes this file, and a missing one is not a
         // problem to report.
-        let dir = std::env::temp_dir().join("sunlit_xtask_forget_host_keys");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("forget_host_keys");
         let store = Store::new(&dir);
         let known = crate::guest::ssh::known_hosts(&store.ssh_key());
         std::fs::create_dir_all(known.parent().expect("a parent")).expect("temp tree");
@@ -1028,7 +1028,6 @@ mod tests {
         assert!(!known.exists());
         assert!(store.ssh_key().is_file());
         forget_host_keys(&store);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1038,8 +1037,7 @@ mod tests {
         // every later connection to the same address: waiting for some later
         // build to succeed is waiting for the noise to be somebody else's
         // problem.
-        let dir = std::env::temp_dir().join("sunlit_xtask_forget_host_keys_failed");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("forget_host_keys_failed");
         let store = Store::new(&dir);
         let known = crate::guest::ssh::known_hosts(&store.ssh_key());
         std::fs::create_dir_all(known.parent().expect("a parent")).expect("temp tree");
@@ -1050,7 +1048,6 @@ mod tests {
             assert_eq!(with_host_keys_forgotten(&store, || outcome), expected);
             assert!(!known.exists(), "{expected:?}");
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

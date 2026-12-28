@@ -1924,6 +1924,7 @@ mod tests {
 
     use super::*;
     use crate::store::manifest::eval_state;
+    use crate::test_support::Scratch;
     use crate::util::SECS_PER_DAY;
 
     #[test]
@@ -2146,7 +2147,8 @@ mod tests {
     /// none.
     #[test]
     fn staging_is_impossible_when_the_builder_it_would_use_is_not_there() {
-        let empty = Store::new(std::env::temp_dir().join("sunlit_xtask_staging_no_images"));
+        let dir = Scratch::new("staging_no_images");
+        let empty = Store::new(&dir);
         assert_eq!(
             Staging::skipped_for(&empty, HostOs::Linux, Target::Windows),
             Staging::Impossible
@@ -2720,7 +2722,6 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
             text.contains("cargo xtask vm down windows-builder"),
             "{text}"
         );
-        let _ = std::fs::remove_dir_all(store.root());
     }
 
     /// The other half: a guest that is up and not answering is left up. Powering
@@ -2760,7 +2761,6 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
             text.contains("cargo xtask vm down windows-builder"),
             "{text}"
         );
-        let _ = std::fs::remove_dir_all(store.root());
     }
 
     /// Neither message may read like a teardown: what a person does after a
@@ -2802,7 +2802,6 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
         let recorded = load_state(&store, session.image).expect("the record is still there");
         assert_eq!(recorded.reason, StartReason::Keep);
         assert_eq!(recorded.reason.cost_of_ending(), None);
-        let _ = std::fs::remove_dir_all(store.root());
     }
 
     /// What a teardown removes is the guest's own run state and nothing else:
@@ -2874,7 +2873,6 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
                 .bundle_scratch(image)
                 .starts_with(store.run_dir(image))
         );
-        let _ = std::fs::remove_dir_all(store.root());
     }
 
     /// A store in a directory of its own and a provider that answers the two
@@ -2884,14 +2882,27 @@ Virtual-2 connected 1920x1080+0+0 (normal left inverted right x axis y axis) 0mm
         use super::*;
         use crate::provider::target::ProviderKind;
 
-        pub fn store(name: &str) -> Store {
-            let root = std::env::temp_dir().join(format!("sunlit_xtask_vm_{name}"));
-            let _ = std::fs::remove_dir_all(&root);
-            let store = Store::new(&root);
+        /// A store whose directory goes when it does.
+        pub struct ScratchStore {
+            store: Store,
+            _dir: Scratch,
+        }
+
+        impl std::ops::Deref for ScratchStore {
+            type Target = Store;
+
+            fn deref(&self) -> &Store {
+                &self.store
+            }
+        }
+
+        pub fn store(name: &str) -> ScratchStore {
+            let dir = Scratch::new(&format!("vm_{name}"));
+            let store = Store::new(&dir);
             for image in Image::ALL {
                 std::fs::create_dir_all(store.run_dir(image)).expect("the run directory");
             }
-            store
+            ScratchStore { store, _dir: dir }
         }
 
         pub fn state(store: &Store, image: Image, reason: StartReason) -> RunState {

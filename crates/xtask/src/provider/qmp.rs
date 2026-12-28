@@ -376,6 +376,7 @@ pub mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     #[test]
     fn a_request_is_one_json_line() {
@@ -480,7 +481,8 @@ mod tests {
             session.instruction_pointer().as_deref(),
             Some("0x00000000fffd3da2")
         );
-        let shot = std::env::temp_dir().join("sunlit_xtask_qmp_screendump.png");
+        let dir = Scratch::new("qmp_screendump");
+        let shot = dir.join("screen.png");
         assert_eq!(session.screendump(&shot), Ok(()));
         assert_eq!(session.quit(), Ok(()));
 

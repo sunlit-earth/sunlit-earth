@@ -302,6 +302,7 @@ pub fn write_sidecar(path: &Path, sidecar: &Sidecar) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     fn sidecar() -> Sidecar {
         Sidecar {
@@ -421,8 +422,7 @@ mod tests {
 
     #[test]
     fn a_sidecar_survives_a_round_trip_through_the_disk() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_cache_sidecar");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("cache_sidecar");
         let path = dir.join("target.json");
         assert_eq!(read_sidecar(&path), Ok(None));
         write_sidecar(&path, &sidecar()).expect("written");
@@ -438,7 +438,6 @@ mod tests {
 
         std::fs::write(&path, "not json").expect("write");
         assert!(read_sidecar(&path).is_err());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The two archives are named the same way in the store and in the guest,

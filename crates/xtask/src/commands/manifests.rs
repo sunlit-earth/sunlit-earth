@@ -454,22 +454,20 @@ pub fn run(options: &Options) -> Result<u8, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     const VERSION: &str = "0.2.0";
     const PRERELEASE: &str = "0.2.0-beta.1";
 
     struct Fixture {
-        dir: PathBuf,
+        dir: Scratch,
     }
 
     impl Fixture {
         /// The five archives with contents that differ from each other, so a
         /// hash written against the wrong asset cannot pass.
         fn new(tag: &str, version: &str) -> Self {
-            let dir =
-                std::env::temp_dir().join(format!("xtask_manifests_{tag}_{}", std::process::id()));
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(&dir).expect("the fixture directory");
+            let dir = Scratch::new(&format!("manifests_{tag}"));
             for asset in Asset::ALL {
                 let name = asset.file_name(version);
                 std::fs::write(dir.join(&name), name.as_bytes()).expect("a fixture archive");
@@ -479,12 +477,6 @@ mod tests {
 
         fn release(&self, version: &str) -> Release {
             collect(version, &self.dir).expect("every archive is there")
-        }
-    }
-
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
 

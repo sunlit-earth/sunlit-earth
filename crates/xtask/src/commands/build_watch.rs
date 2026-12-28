@@ -583,6 +583,7 @@ fn wait(done: &AtomicBool, total: Duration) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     fn secs(n: u64) -> Duration {
         Duration::from_secs(n)
@@ -770,9 +771,7 @@ mod tests {
 
     #[test]
     fn the_verdict_names_the_screenshot_when_there_is_one() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_verdict");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = Scratch::new("verdict");
         let screen = dir.join("screen.png");
         assert!(
             !gave_up(&screen).contains("screen"),
@@ -785,7 +784,6 @@ mod tests {
             named.contains(&screen.display().to_string()),
             "the path itself has to be in the line: {named}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -799,9 +797,7 @@ mod tests {
         // The whole thread, against a monitor that answers "paused" forever:
         // the boot key, the polling, the resume, the verdict, and the `quit`
         // that makes Packer fail now rather than at its SSH timeout.
-        let dir = std::env::temp_dir().join("sunlit_xtask_watch_giveup");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = Scratch::new("watch_giveup");
         let disk = dir.join(crate::commands::build_image::BUILT_DISK);
         // Sparse rather than written: this only has to look big enough for the
         // boot key to see an installer at work and stop pressing.
@@ -847,7 +843,6 @@ mod tests {
             asked.iter().any(|line| line.contains("\"quit\"")),
             "and then ended, so the build fails now: {asked:?}"
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -856,9 +851,7 @@ mod tests {
         // the disk is a couple of hundred kilobytes, from "setup is running",
         // where it is tens of megabytes within seconds. Pressing past that point
         // put an "are you sure you want to quit" dialog over a real install.
-        let dir = std::env::temp_dir().join("sunlit_xtask_boot_key_disk");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("temp dir");
+        let dir = Scratch::new("boot_key_disk");
         let disk = dir.join(crate::commands::build_image::BUILT_DISK);
         assert!(
             !installer_started(&disk, INSTALLER_WRITING_BYTES),
@@ -871,6 +864,5 @@ mod tests {
         );
         std::fs::write(&disk, vec![0u8; 96 * 1024 * 1024]).expect("write");
         assert!(installer_started(&disk, INSTALLER_WRITING_BYTES));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

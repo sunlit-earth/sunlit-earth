@@ -694,6 +694,7 @@ mod tests {
     use crate::provider::target::Image;
     use crate::store::inventory::fixtures::{BUILT, empty, healthy, inventory};
     use crate::store::state::StartReason;
+    use crate::test_support::Scratch;
 
     fn store() -> Store {
         Store::new("/srv/vm")
@@ -1378,8 +1379,7 @@ mod tests {
     /// anything unexpected inside for the next `vm status` to report.
     #[test]
     fn a_teardown_reaches_through_a_directory_and_stops_at_anything_left_in_one() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_remove_if_empty");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("remove_if_empty");
         std::fs::create_dir_all(dir.join("job")).expect("temp tree");
         std::fs::create_dir_all(dir.join("dist")).expect("temp tree");
         std::fs::write(dir.join("dist").join("src.tar"), b"x").expect("write");

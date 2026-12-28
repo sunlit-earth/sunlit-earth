@@ -1002,6 +1002,7 @@ mod tests {
     use crate::provider::Provider as _;
     use crate::provider::desktop::{Desktop, SessionType};
     use crate::runner::fake::FakeRunner;
+    use crate::test_support::Scratch;
 
     fn launch(image: Image) -> Launch {
         let (memory_mb, cpus) = crate::provider::resources_for(image);
@@ -1496,8 +1497,7 @@ mod tests {
     fn a_dead_qemu_reports_its_last_words_from_the_log() {
         // The message that ends the SSH wait: QEMU's own words, not the
         // command line the runner wrote as the log's first line.
-        let dir = std::env::temp_dir().join("sunlit_xtask_post_mortem");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("post_mortem");
         let store = Store::new(&dir);
         let log = store.vm_log(Image::Linux);
         std::fs::create_dir_all(log.parent().expect("run dir")).expect("create");
@@ -1517,7 +1517,6 @@ mod tests {
         assert!(reason.contains("Failed to bind socket"), "{reason}");
         assert!(reason.contains(&log.display().to_string()), "{reason}");
         assert!(!reason.contains("-name sunlit-e2e-linux"), "{reason}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

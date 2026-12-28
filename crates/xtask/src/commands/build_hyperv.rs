@@ -1094,6 +1094,7 @@ mod tests {
     use super::*;
     use crate::runner::CommandOutput;
     use crate::runner::fake::FakeRunner;
+    use crate::test_support::Scratch;
 
     const NAME: &str = "sunlit-e2e-windows";
 
@@ -1274,8 +1275,7 @@ mod tests {
 
     #[test]
     fn the_unattend_cd_carries_the_shipped_files_and_the_two_generated_ones() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_unattend_cd");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("unattend_cd");
         let template = dir.join("template");
         for relative in CD_FILES {
             let path = template.join(relative);
@@ -1309,7 +1309,6 @@ mod tests {
         stage_unattend_cd(&template, &staging, "ssh-ed25519 BBBB test").expect("staged again");
         let key = std::fs::read_to_string(staging.join(CD_AUTHORIZED_KEYS)).expect("read");
         assert_eq!(key, "ssh-ed25519 BBBB test\n");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Rust list and the HCL template's `cd_files` block have to name the
@@ -1682,8 +1681,7 @@ mod tests {
 
     #[test]
     fn a_build_that_worked_leaves_no_leftovers_behind_it() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_build_leftovers");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("build_leftovers");
         std::fs::create_dir_all(dir.join(UNATTEND_STAGING)).expect("temp tree");
         std::fs::write(dir.join(UNATTEND_STAGING).join("Autounattend.xml"), b"x").expect("write");
         std::fs::write(dir.join(UNATTEND_ISO), b"iso").expect("write");
@@ -1694,7 +1692,6 @@ mod tests {
         assert!(!dir.join(UNATTEND_STAGING).exists());
         assert!(!dir.join(UNATTEND_ISO).exists());
         assert!(dir.join("packer.log").is_file());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The entries of an HCL list assignment, as written.

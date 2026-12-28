@@ -619,6 +619,7 @@ mod tests {
     use super::*;
     use crate::runner::CommandOutput;
     use crate::runner::fake::FakeRunner;
+    use crate::test_support::Scratch;
 
     fn script() -> String {
         std::fs::read_to_string(store::repo_root().join(SCRIPT)).expect("the installer script")
@@ -832,11 +833,7 @@ mod tests {
     /// uninstaller, which is what a setup that died halfway leaves. Answers with
     /// the number of commands run beside the two queries.
     fn taken_back(found: impl Fn(&Path) -> Registration) -> (Result<(), String>, usize) {
-        let work = std::env::temp_dir().join(format!(
-            "sunlit-installer-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
+        let work = Scratch::new(&format!("installer_{:?}", std::thread::current().id()));
         let dir = work.join("installed");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("sunlit-earth.exe"), b"MZ").unwrap();
@@ -866,7 +863,7 @@ mod tests {
             setup: Path::new("setup.exe"),
             version: "0.6.0",
             archived: &[],
-            work: work.clone(),
+            work: work.to_path_buf(),
         }
         .take_back();
         assert!(!work.exists(), "the scratch directory goes either way");

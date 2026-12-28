@@ -2112,6 +2112,7 @@ pub fn runtime_requirements(target: Target) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::Scratch;
 
     #[test]
     fn all_runs_both_targets_in_order() {
@@ -2609,8 +2610,7 @@ mod tests {
     /// is restored, what is refused and why, and what is worth sending back.
     #[test]
     fn the_plan_restores_what_matches_and_names_what_moved() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_dist_plan_cache");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("dist_plan_cache");
         let store = Store::new(&dir);
         let builder = Image::LinuxBuilder;
         let facts = cache::Facts {
@@ -2713,7 +2713,6 @@ mod tests {
             assert_eq!(report.reason.as_deref(), Some("--no-cache was given"));
             assert!(!report.restored && !report.saved);
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A sidecar nothing can read is a cache nothing can use, and the one thing
@@ -2724,8 +2723,7 @@ mod tests {
     /// future build reads the sidecar of and refuses.
     #[test]
     fn a_sidecar_that_cannot_be_read_is_a_reason_to_pack_and_not_a_reason_to_stop() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_dist_unreadable_sidecar");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("dist_unreadable_sidecar");
         let store = Store::new(&dir);
         let builder = Image::LinuxBuilder;
         let facts = cache::Facts {
@@ -2754,7 +2752,6 @@ mod tests {
                 "{report:?}"
             );
         }
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Decision 32. A render that never found the textures still produces a

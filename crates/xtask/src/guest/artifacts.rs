@@ -1039,7 +1039,8 @@ mod tests {
     /// it has to say which image and how to make it.
     #[test]
     fn a_builder_guest_that_has_not_been_built_is_named_along_with_the_command() {
-        let store = Store::new(std::env::temp_dir().join("sunlit_xtask_no_builder_image"));
+        let dir = Scratch::new("no_builder_image");
+        let store = Store::new(&dir);
         let err = usable_builder(&store, HostOs::Linux, Target::Windows, false).unwrap_err();
         assert!(err.contains("windows-builder"), "{err}");
         assert!(
@@ -1444,9 +1445,8 @@ mod tests {
         assert_eq!(bundle_texture_files().len(), 86);
     }
 
-    fn cube_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sunlit_xtask_cube_{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
+    fn cube_dir(name: &str) -> Scratch {
+        let dir = Scratch::new(&format!("cube_{name}"));
         for file in cube_texture_files() {
             let path = dir.join(&file);
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
@@ -1499,9 +1499,8 @@ size 9
         assert!(!err.contains("git lfs pull"), "{err}");
     }
 
-    fn repo_with_textures(name: &str) -> PathBuf {
-        let repo = std::env::temp_dir().join(format!("sunlit_xtask_repo_{name}"));
-        let _ = std::fs::remove_dir_all(&repo);
+    fn repo_with_textures(name: &str) -> Scratch {
+        let repo = Scratch::new(&format!("repo_{name}"));
         let textures = repo.join("textures");
         std::fs::create_dir_all(&textures).expect("mkdir");
         for name in TEXTURE_FILES {

@@ -1453,6 +1453,7 @@ fn host_toolchain(runner: &dyn Runner) -> String {
 mod tests {
     use super::*;
     use crate::provider::target::Target;
+    use crate::test_support::Scratch;
 
     fn sources<'a>(repo: &'a Path, exe: &'a Path, textures: &'a Path) -> Sources<'a> {
         Sources {
@@ -1516,11 +1517,8 @@ mod tests {
             .expect("the committed Info.plist template")
     }
 
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("sunlit_xtask_bundle_{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        dir
+    fn scratch(name: &str) -> Scratch {
+        Scratch::new(&format!("bundle_{name}"))
     }
 
     /// Decision 29: named for the package version, not for `git describe`, and

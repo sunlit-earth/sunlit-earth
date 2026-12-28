@@ -1162,6 +1162,7 @@ mod tests {
     use super::*;
     use crate::provider::Provider as _;
     use crate::provider::target::ProviderKind;
+    use crate::test_support::Scratch;
 
     /// The create script for the Windows desktop guest, which is what most of
     /// the cases below are about.
@@ -1434,8 +1435,7 @@ mod tests {
     /// What the sweep does to a real directory, on both of its call paths.
     #[test]
     fn the_sweep_takes_our_stale_files_and_leaves_everything_else() {
-        let app_data = std::env::temp_dir().join("sunlit_xtask_vmconnect_settings");
-        let _ = std::fs::remove_dir_all(&app_data);
+        let app_data = Scratch::new("vmconnect_settings");
         let dir = vmconnect_settings_dir(&app_data);
         std::fs::create_dir_all(&dir).expect("temp tree");
 
@@ -1477,8 +1477,6 @@ mod tests {
         );
         assert!(foreign.is_file(), "another VM's settings");
         assert!(unrelated.is_file(), "vmconnect's own settings");
-
-        let _ = std::fs::remove_dir_all(&app_data);
     }
 
     /// The console has to be sized before the VM starts, because the cmdlet

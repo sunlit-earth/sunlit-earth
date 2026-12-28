@@ -271,6 +271,7 @@ mod tests {
     use super::*;
     use crate::runner::CommandOutput;
     use crate::runner::fake::FakeRunner;
+    use crate::test_support::Scratch;
 
     fn target() -> SshTarget {
         SshTarget {
@@ -339,8 +340,7 @@ mod tests {
     /// to whichever guest last booted, and the Linux guest's are new every time.
     #[test]
     fn forgetting_the_host_keys_leaves_the_key_pair_alone() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_ssh_forget_host_keys");
-        let _ = std::fs::remove_dir_all(&dir);
+        let dir = Scratch::new("ssh_forget_host_keys");
         let store = crate::store::Store::new(&dir);
         let known = known_hosts(&store.ssh_key());
         std::fs::create_dir_all(known.parent().expect("a parent")).expect("temp tree");
@@ -354,7 +354,6 @@ mod tests {
         // A missing file is the ordinary case, so a second call is a no-op
         // rather than a warning.
         forget_host_keys(&store);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

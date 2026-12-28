@@ -568,6 +568,8 @@ fn day_tiles(pack: &tiles::Pack, faces: &FaceSet, mask: &[Vec<bool>]) -> DayTile
 /// out of the open water counts, since its gutter is read from the
 /// neighboring face.
 #[test]
+#[ignore = "about ten seconds over the committed faces, whose answer changes only with the faces or \
+            the tile cutter: run it after either"]
 fn the_real_day_packs_store_the_sea_ice_and_flag_the_open_water() {
     let _gpu = gpu();
     let (cube, cache) = match &*REAL_PACKS {

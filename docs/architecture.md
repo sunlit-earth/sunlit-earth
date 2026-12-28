@@ -383,7 +383,7 @@ The e2e harness and the xtask read seven more. They do not go through `env_overr
 | `SUNLIT_EARTH_E2E_AUTOSTART` | Presence-only: lets `test_autostart_round_trip_over_ipc` run. The generated Windows and Linux guest jobs set it, because the case writes the real start on login entry of whatever machine runs it; it removes the entry again however it ends. |
 | `SUNLIT_EARTH_VM_DIR` | The image store. Defaults to `%LOCALAPPDATA%\SunlitEarth\vm` or `~/.local/share/SunlitEarth/vm`. |
 | `SUNLIT_EARTH_VM_PROVIDER` | Overrides the provider matrix (`hyperv` or `qemu`), mostly to drive the Windows guest through QEMU on a Windows host. Refused for a layer image. |
-| `SUNLIT_EARTH_VM_RESOLUTION` | Either guest console's resolution as `WxH`, read through `provider::console`. Unset means the largest of `hyperv::CONSOLE_MODES` that fits the host's screen for a Hyper-V guest, and `qemu::DEFAULT_CONSOLE` for a QEMU one. |
+| `SUNLIT_EARTH_VM_RESOLUTION` | Either guest console's resolution as `WxH`, read through `provider::console`. Unset means the largest of `hyperv::screen::CONSOLE_MODES` that fits the host's screen for a Hyper-V guest, and `qemu::DEFAULT_CONSOLE` for a QEMU one. |
 | `SUNLIT_EARTH_REPO` | The repository root, for running the xtask binary from outside its checkout. Defaults to the compile-time location of the crate. |
 
 ## Notable dependencies

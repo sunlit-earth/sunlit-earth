@@ -88,7 +88,7 @@ impl<'a> HypervProvider<'a> {
     /// and "there is no such VM" are the same answer to `is_running` and very
     /// different answers to "may I delete this disk now". Which is why the
     /// answer has to be the script's own word for it rather than its exit code;
-    /// see [`QUERY_OK`].
+    /// see [`scripts::QUERY_OK`].
     fn query_state(&self, name: &str) -> Result<Option<String>, String> {
         let out = self.run_script(&state_script(name))?;
         if !answered(&out) {

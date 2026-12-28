@@ -220,6 +220,9 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 5. **Load Defaults and Revert to Saved do not refresh the wallpaper at once when they turn the auto-refresh on** (A1). The plan left this open. They put settings back, and the schedule counts one interval from there. They also drop an interval change whose delayed save is pending, which would otherwise have written the defaults to disk.
 6. **A2 starts before the rest of wave 1 is merged.** It depends on A1 alone and shares no file with C1 or X1. At most three implementers still run at a time. X2 starts early in the same way, after X1, and G before C1 is merged, since the two share no file. G works in a fourth worktree, `.worktrees/quality-4`.
 10. **Worktrees are removed as soon as no job needs them.** The maintainer asked for this to save disk space. A worktree goes after the merge of the last job that uses it, together with its `~/sunlit-target-<worktree>` in WSL.
+11. **Module names and placements that differ from the notes** (X2): `hyperv/screen.rs` and `release/render.rs` instead of `console.rs` and `verify.rs`, and `script_syntax` at the crate root, because it also checks the commands' scripts.
+12. **`run_script` stays in three copies** (X2). Their error texts differ and no split brought two together. `move_file` is one function now and removes a partial copy for image builds as well.
+13. **`bundle --verify` and `dist` read their renders through one function** (X2), so the wording for a missing or wrongly sized render changed slightly.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -231,6 +234,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
 | A1 | 1 | 0 | 2 | A stale comment and an import order, fixed at the merge. All five mutations of the fix are caught by the new cases |
 | X1 | 1 | 0 | 2 | A comment naming a flag that does not exist, and `dist` timings taken with the cache; both fixed after the merge. The generated job scripts are byte-identical to the former `--no-cache` ones. `cargo xtask dist --target linux` on 4302a08: built and verified in 8m01s |
+| X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 ## Open items
 

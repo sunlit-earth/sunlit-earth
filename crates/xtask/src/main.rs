@@ -491,6 +491,35 @@ mod tests {
         assert_eq!(named.len(), Image::ALL.len() + 1);
     }
 
+    /// Whether code names the `commands` module, in a path or in an import,
+    /// grouped and renamed ones included.
+    fn takes_from_the_commands(code: &str) -> bool {
+        code.contains("commands::")
+            || code
+                .split(';')
+                .filter_map(|statement| statement.rsplit_once("use "))
+                .any(|(_, import)| {
+                    import
+                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                        .any(|name| name == "commands")
+                })
+    }
+
+    #[test]
+    fn an_import_from_the_commands_is_seen_however_it_is_written() {
+        for code in [
+            "use crate::commands;",
+            "use crate::{\n    commands as cmds,\n    store,\n};",
+            "use super::super::commands as cmds;",
+            "fn f() { crate::commands::vm::boot() }",
+        ] {
+            assert!(takes_from_the_commands(code), "{code}");
+        }
+        assert!(!takes_from_the_commands(
+            "use crate::store;\nfn f() { let commands = 1; }"
+        ));
+    }
+
     /// The commands are built on the other modules and never the reverse. An
     /// import the wrong way compiles like any other, so this reads the sources,
     /// tests included.
@@ -513,13 +542,16 @@ mod tests {
             assert!(!files.is_empty(), "{module} has no sources");
             for file in files {
                 let text = std::fs::read_to_string(&file).expect("a source file");
-                for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
-                    assert!(
-                        !line.contains("crate::commands") && !line.contains("commands::"),
-                        "{} takes something from the commands: {line}",
-                        file.display()
-                    );
-                }
+                let code: String = text
+                    .lines()
+                    .filter(|line| !line.trim_start().starts_with("//"))
+                    .flat_map(|line| [line, "\n"])
+                    .collect();
+                assert!(
+                    !takes_from_the_commands(&code),
+                    "{} takes something from the commands",
+                    file.display()
+                );
             }
         }
     }

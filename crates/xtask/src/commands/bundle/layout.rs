@@ -132,10 +132,9 @@ pub struct Sources<'a> {
 
 /// The bundle's own name, which is also the one directory an unpack produces.
 ///
-/// From the workspace `Cargo.toml`'s version rather than from `git describe`:
-/// this repository has no tags, so `describe` is a bare hash and
-/// `sunlit-earth-4b4cb2e-windows.zip` tells a user nothing. The hash is inside,
-/// in the record. The architecture is in the name because one release carries
+/// From the workspace `Cargo.toml`'s version rather than from `git describe`,
+/// which adds a commit count and a hash between two tags. The hash is inside, in
+/// the record. The architecture is in the name because one release carries
 /// more than one per platform.
 pub fn bundle_name(version: &str, platform: Platform, arch: Arch) -> String {
     format!(

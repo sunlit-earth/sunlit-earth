@@ -1,7 +1,7 @@
 //! What a build in a builder guest needs to know about that guest: where the
 //! source goes, where the toolchain is, and how long a build may take.
 //!
-//! `dist` builds a release binary in one and `guest::artifacts` the e2e suite.
+//! `dist` builds a release binary in one and `guest::build` the e2e suite.
 
 use std::path::PathBuf;
 use std::time::Duration;

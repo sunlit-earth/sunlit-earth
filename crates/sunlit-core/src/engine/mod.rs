@@ -6,52 +6,48 @@
 //! is the whole point: hiding the main window removes a client, it does not
 //! half-suspend the machinery.
 
+mod automatic;
 mod cloud_worker;
 mod cover;
 pub mod excursion;
 mod handle;
 mod loading;
 mod memory_budget;
+mod preview;
 mod protocol;
 mod publish;
 mod schedule;
+mod setup;
 mod surface;
 mod tile_loader;
 pub mod wallpaper_sink;
+mod wanted;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
-use crate::assets::cloud_fetcher::CloudSlots;
-use crate::assets::mailbox::TextureMailbox;
-use crate::assets::tiles::TranscoderConfig;
 use crate::config::QualityTier;
-use crate::display::layout;
-use crate::params::{OutputParams, SceneParams};
-use crate::renderer::residency::{Output, surfaces_for};
-use crate::renderer::{
-    RenderOutcome, Renderer, RendererConfig, SlotLayout, SurfaceFormats, surface_sampler_descriptor,
-};
-use crate::sample_count::resolve_sample_count;
-use crate::scene::framing::{self, Framing};
+use crate::params::SceneParams;
+use crate::renderer::{RenderOutcome, Renderer};
 use crate::scene::sky::{self, SkyState};
 
 pub use crate::clock;
 use clock::Clock;
-use cloud_worker::{CloudWorker, FirstAnswer, spawn_cloud_worker};
+use cloud_worker::{CloudWorker, FirstAnswer};
 use cover::Automatic;
 pub use cover::COVER_RECHECK;
 use excursion::{Excursion, ExcursionCommand};
-use handle::AdapterReport;
 pub use handle::{EngineConfig, EngineHandle, start};
 pub use loading::TILES_NAMED_AFTER;
+use preview::PreviewState;
+pub use preview::preview_target_size;
 pub use protocol::{EngineCommand, EngineEvent, ExportError, ExportLimit};
 use schedule::Schedule;
+use setup::resolve_and_warn;
 use surface::SurfaceFeed;
-use tile_loader::{LoaderConfig, View, Watched};
 pub use tile_loader::{TileGate, TileReport};
 use wallpaper_sink::WallpaperSink;
 
@@ -68,21 +64,6 @@ const EXCURSION_TICK: Duration = Duration::from_millis(33);
 /// How often decoded textures are uploaded to the GPU. Unconditional: this is
 /// what keeps cloud updates flowing while no window is visible.
 const DRAIN_INTERVAL: Duration = Duration::from_secs(5);
-
-/// How often the sky state (the sun, the sky rotation, the planets) is
-/// recomputed when rendering live time, unless [`sky_interval`] says the
-/// preview needs it sooner.
-const SKY_INTERVAL: Duration = Duration::from_mins(2);
-
-/// The shortest interval [`sky_interval`] gives the sky schedule: the floor
-/// under how often a shown preview of a Sun-fixed camera is redrawn to keep up
-/// with the Earth's turn, which at the closest zoom moves a pixel every two
-/// seconds. `docs/rendering.md` has the measurement behind it.
-const SKY_FLOOR: Duration = Duration::from_secs(5);
-
-/// The Earth's turn against the Sun, in radians a second: one turn a solar
-/// day.
-const EARTH_TURN: f32 = std::f32::consts::TAU / 86_400.0;
 
 /// How often a memory sample is appended to the metrics CSV.
 const METRICS_INTERVAL: Duration = Duration::from_mins(10);
@@ -238,213 +219,7 @@ struct Engine {
     surface: Option<SurfaceFeed>,
 }
 
-/// Whether preview frames are wanted, and whether one is owed right now.
-///
-/// Re-enabling the preview has to deliver a frame even though the scene did
-/// not change, otherwise a window that was hidden and shown again would sit on
-/// a stale image until the user touched something.
-struct PreviewState {
-    enabled: bool,
-    owed: bool,
-    /// Whether the last readback failed. A device that keeps failing is still
-    /// retried on every tick, because it may come back, but it costs one line
-    /// in the log rather than twenty a second.
-    readback_failed: bool,
-}
-
 impl Engine {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one linear setup sequence, most of it the state's fields one per line"
-    )]
-    fn new(
-        config: EngineConfig,
-        rx: Receiver<EngineCommand>,
-        command_tx: &Sender<EngineCommand>,
-        ready: &Sender<Result<AdapterReport, String>>,
-    ) -> Result<Self, String> {
-        let EngineConfig {
-            force_software,
-            texture_paths,
-            preview_size,
-            preview_enabled,
-            mut params,
-            quality,
-            texture_resolution,
-            clock,
-            cloud,
-            cloud_poll_interval,
-            cache_dir,
-            auto_refresh,
-            cover,
-            wallpaper,
-            display_mode,
-            anchor_monitor,
-            monitors,
-            on_event,
-            record_metrics,
-            mailbox,
-            cube_textures,
-            tile_geometry,
-            tile_layers,
-            tile_gate,
-            build_gate,
-            every_floor,
-        } = config;
-
-        let slots = SlotLayout::new(texture_paths.len());
-        let mailbox = checked_mailbox(mailbox, slots, texture_paths.len());
-        let gpu = open_gpu(force_software, ready)?;
-        if let Some(dir) = &cache_dir {
-            crate::assets::texture_loader::remove_retired_downscales(dir);
-        }
-
-        // Every background producer wakes the engine loop through the same
-        // command channel, so there is exactly one place that decides what to
-        // do about new work. The channel is unbounded, so the send never
-        // blocks, which the transcoder's notify callback relies on: it runs on
-        // a thread that dropping the transcoder joins.
-        let poke_tx = command_tx.clone();
-        let notify: crate::notify::NotifyFn = Arc::new(move || {
-            let _ = poke_tx.send(EngineCommand::Poke);
-        });
-
-        let now = clock.elapsed();
-        let month = crate::scene::month::month_in_force(&params.time, clock.now_utc());
-        let drawn_instant = params.time.instant(clock.now_utc());
-        let cpu_adapter = gpu.device_type == wgpu::DeviceType::Cpu;
-        let formats = SurfaceFormats::for_adapter(
-            gpu.device
-                .features()
-                .contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
-            cpu_adapter,
-        );
-        let mut surface = start_surface(
-            cache_dir.as_ref(),
-            TranscoderConfig {
-                geometry: tile_geometry,
-                gate: build_gate,
-                ..TranscoderConfig::new(std::path::PathBuf::new(), cube_textures, month)
-            },
-            now,
-            &notify,
-            &LoaderConfig {
-                decode: formats.color == wgpu::TextureFormat::Rgba8Unorm,
-                anisotropy: surface_sampler_descriptor(cpu_adapter).anisotropy_clamp,
-                workers: crate::assets::tiles::default_threads(),
-                gate: tile_gate,
-            },
-        );
-        if let Some(surface) = &mut surface {
-            surface.keep_every_floor(every_floor.unwrap_or(!cpu_adapter));
-        }
-
-        let requested_sample_count = params.sample_count;
-        params.sample_count = resolve_and_warn(
-            requested_sample_count,
-            &gpu.supported_sample_counts,
-            quality.max_sample_count(),
-            None,
-        );
-        info!(texture_resolution, "surface texture resolution");
-        let (width, height) = preview_target_size(preview_size, quality);
-        let renderer = Renderer::new(
-            gpu.device,
-            gpu.queue,
-            RendererConfig {
-                sample_count: params.sample_count,
-                width,
-                height,
-                texture_paths,
-                texture_resolution,
-                mailbox: mailbox.clone(),
-                notify: Arc::clone(&notify),
-                cube_month: surface.as_ref().map(|_| month),
-                cpu_adapter,
-                tile_geometry,
-                tile_layers,
-            },
-        );
-
-        let cloud = cloud.map(|source| {
-            spawn_cloud_worker(
-                source,
-                mailbox,
-                notify,
-                cache_dir,
-                cloud_poll_interval,
-                now,
-                texture_resolution,
-                CloudSlots {
-                    map: slots.clouds(),
-                    background: slots.cloud_background(),
-                },
-                params.clouds_enabled,
-            )
-        });
-
-        let preview_screen = preview_screen_of(&monitors, anchor_monitor.as_deref());
-        Ok(Self {
-            rx,
-            clock,
-            on_event,
-            wallpaper,
-            renderer,
-            params,
-            quality,
-            adapter_key: gpu.adapter_key,
-            supported_sample_counts: gpu.supported_sample_counts,
-            requested_sample_count,
-            preview: PreviewState {
-                enabled: preview_enabled,
-                owed: false,
-                readback_failed: false,
-            },
-            wallpaper_owed: false,
-            wallpaper_shots: Vec::new(),
-            tiles_awaited_since: None,
-            clouds_awaited_since: None,
-            reexport: false,
-            exports: Vec::new(),
-            tick_waiters: Vec::new(),
-            wanted_sky: None,
-            publish_asked: false,
-            parked: Vec::new(),
-            display_mode,
-            anchor_monitor,
-            display_recheck: None,
-            known_monitors: None,
-            preview_monitors: monitors,
-            preview_screen,
-            published: false,
-            excursion: None,
-            held: None,
-            drawn_instant,
-            drawn_short_edge: 0.0,
-            dirty: true,
-            textures_ready: false,
-            clouds_settled: false,
-            memory_dumped: false,
-            last_status: String::new(),
-            drain: Schedule::new(DRAIN_INTERVAL, now),
-            sky: Schedule::new(
-                sky_interval(
-                    &params,
-                    false,
-                    framing::preview_short_edge(height, preview_screen),
-                    preview_enabled,
-                ),
-                now,
-            ),
-            metrics: record_metrics.then(|| Schedule::new(METRICS_INTERVAL, now)),
-            auto_refresh: auto_refresh.map(|i| Schedule::new(i, now)),
-            cover: cover.map(cover::CoverGate::new),
-            last_paused_by: None,
-            cloud,
-            surface,
-        })
-    }
-
     fn run(&mut self) {
         info!("engine started");
         if self.metrics.is_some() {
@@ -761,155 +536,6 @@ impl Engine {
         }
     }
 
-    /// Give the sky schedule the interval the scene and the preview now call
-    /// for, counting it from now when that is a change.
-    fn retime_sky(&mut self) {
-        let interval = sky_interval(
-            &self.params,
-            self.excursion.is_some(),
-            framing::preview_short_edge(self.renderer.size().1, self.preview_screen),
-            self.preview.enabled,
-        );
-        if interval != self.sky.interval {
-            debug!(
-                interval_secs = interval.as_secs_f32(),
-                "the sky schedule's interval changed"
-            );
-            self.sky.set_interval(interval, self.clock.elapsed());
-        }
-    }
-
-    /// Start, restart or stop the auto-refresh schedule. Stopping it drops
-    /// an auto-refresh held for a cover or parked behind the scene hold, and
-    /// leaves the other automatic publishes held with it.
-    fn set_auto_refresh(&mut self, enabled: bool, interval: Duration) {
-        let now = self.clock.elapsed();
-        if enabled {
-            match &mut self.auto_refresh {
-                Some(schedule) => schedule.set_interval(interval, now),
-                None => self.auto_refresh = Some(Schedule::new(interval, now)),
-            }
-        } else {
-            self.auto_refresh = None;
-            self.parked.retain(|what| *what != Automatic::AutoRefresh);
-            if let Some(gate) = &mut self.cover {
-                gate.forget(now, Automatic::AutoRefresh);
-            }
-        }
-        debug!(
-            enabled,
-            interval_secs = interval.as_secs(),
-            "auto-refresh changed"
-        );
-    }
-
-    /// Whether the automatic publishes `what` falling due at `now` may go
-    /// out, or are held because another application covers the desktop. One
-    /// already owed goes out when it can whatever covers the desktop, and
-    /// these join it.
-    fn cover_admits(&mut self, now: Duration, what: &[Automatic]) -> bool {
-        self.wallpaper_owed || self.cover.as_mut().is_none_or(|gate| gate.admit(now, what))
-    }
-
-    /// Publish an automatic update that fell due at `now`, unless a cover
-    /// holds it. While the scene is held it waits for the release and asks
-    /// then, so that it stays apart from a publish the user asked for.
-    pub(super) fn publish_automatic(&mut self, now: Duration, what: Automatic) {
-        if self.held.is_some() {
-            self.park(what);
-            return;
-        }
-        if self.cover_admits(now, &[what]) {
-            info!("{what}: updating wallpaper");
-            self.parked.clear();
-            self.publish_wallpaper();
-        }
-    }
-
-    /// Leave an automatic publish for the end of the tick, or for the end of
-    /// the first one with the scene free.
-    fn park(&mut self, what: Automatic) {
-        if !self.parked.contains(&what) {
-            self.parked.push(what);
-        }
-    }
-
-    /// Publish when the auto-refresh falls due, or when a publish held for a
-    /// cover is let go. A hold is rechecked only while the scene is free, so
-    /// its release can land on the tick the scene is released: the publishes
-    /// parked behind the scene hold and one asked for go out with it.
-    fn refresh(&mut self, now: Duration) {
-        if let Some(schedule) = &mut self.auto_refresh
-            && schedule.due(now)
-        {
-            self.publish_automatic(now, Automatic::AutoRefresh);
-        }
-        if self.held.is_none()
-            && self
-                .cover
-                .as_mut()
-                .and_then(|gate| gate.released(now))
-                .is_some()
-        {
-            self.restart_auto_refresh(now);
-            self.parked.clear();
-            self.publish_asked = false;
-            self.publish_wallpaper();
-        }
-    }
-
-    /// Publish what was asked for, what is owed, the automatic updates that
-    /// fell due while the scene was held, or a wallpaper to be made again now
-    /// that its tiles are resident.
-    ///
-    /// One publish however many asked for it: a double-click on "Set as
-    /// Wallpaper", or the tray and IPC arriving together, are one wallpaper.
-    /// A hold keeps the request for the release. A publish asked for ends a
-    /// hold for a cover, since it is the same wallpaper; an automatic one
-    /// asks the probe first, as it would have when it fell due.
-    fn publish_requested(&mut self, now: Duration) {
-        if self.held.is_some() {
-            return;
-        }
-        let asked = std::mem::take(&mut self.publish_asked);
-        let parked = std::mem::take(&mut self.parked);
-        if asked || self.wallpaper_owed {
-            if asked
-                && self
-                    .cover
-                    .as_mut()
-                    .is_some_and(|gate| gate.end(now, "a wallpaper update was asked for"))
-            {
-                self.restart_auto_refresh(now);
-            }
-            self.publish_wallpaper();
-        } else if !parked.is_empty() {
-            if self.cover_admits(now, &parked) {
-                info!(?parked, "updating wallpaper");
-                self.publish_wallpaper();
-            }
-        } else if self.reexport
-            && !self.renderer.textures_pending(&self.params)
-            && !self.shots_pending()
-        {
-            if self.cover_admits(now, &[Automatic::Reexport]) {
-                info!("the tiles a wallpaper went out without are resident; making it again");
-                self.publish_wallpaper();
-            } else {
-                self.reexport = false;
-                self.wallpaper_shots.clear();
-            }
-        }
-    }
-
-    /// Count the auto-refresh's interval from `now`, after a held publish
-    /// went out, so it is not followed by another a few seconds later.
-    fn restart_auto_refresh(&mut self, now: Duration) {
-        if let Some(schedule) = &mut self.auto_refresh {
-            schedule.set_interval(schedule.interval, now);
-        }
-    }
-
     /// Run everything the schedule says is due, then render if anything changed.
     fn tick(&mut self) {
         let now = self.clock.elapsed();
@@ -1022,22 +648,6 @@ impl Engine {
         self.note_paused(now);
     }
 
-    /// Tell clients what the auto-refresh waits for, when it changed.
-    fn note_paused(&mut self, now: Duration) {
-        let mut paused_by = None;
-        if self.auto_refresh.is_some()
-            && let Some(gate) = &mut self.cover
-        {
-            gate.keep_watch(now);
-            paused_by = gate.paused_by();
-        }
-        if paused_by != self.last_paused_by.as_ref() {
-            let paused_by = paused_by.cloned();
-            self.last_paused_by.clone_from(&paused_by);
-            self.emit(EngineEvent::AutoRefreshPaused(paused_by));
-        }
-    }
-
     /// Replace the requested MSAA count with one [`resolve_and_warn`] allows,
     /// remembering the request so the same one is reported only once.
     fn resolve_requested_sample_count(&mut self) {
@@ -1057,34 +667,6 @@ impl Engine {
         sky::compute_sky_state_for(self.preview_instant())
     }
 
-    /// Derive the month in force from the date, as the sky state is, and move
-    /// the surface to it when it changed.
-    ///
-    /// Outside the digest like the sun direction: the month is not a
-    /// parameter anyone sets but a consequence of the date. A floor that
-    /// is not resident yet reopens the readiness latch, so clients hear
-    /// `TexturesReady` again when it lands. A change marks the frame dirty
-    /// whichever path saw it first, a draw or a publish, so the next tick
-    /// draws the new month and asks for its tiles; a publish that is owed
-    /// and still waiting returns without drawing, and nothing else would.
-    fn sync_month(&mut self, at: time::OffsetDateTime) {
-        // The live clock only goes forward; a fixed time and an excursion can
-        // go either way.
-        let both_ways = !self.params.time.is_live() || self.excursion.is_some();
-        let Some(surface) = &mut self.surface else {
-            return;
-        };
-        let scene_time = crate::scene::scene_time::SceneTime::fixed(at);
-        let month = crate::scene::month::month_in_force(&scene_time, at);
-        let ahead = crate::scene::month::month_across_at(at, both_ways);
-        if surface.set_month(month, ahead, &mut self.renderer) {
-            self.dirty = true;
-        }
-        if !self.renderer.textures_ready(&self.params) {
-            self.textures_ready = false;
-        }
-    }
-
     /// Whether everything the frame needs is resident: the cubes the mode
     /// needs, and every tile it wants in view at the 1 px threshold, a failed
     /// one counting as there (plan decision 10).
@@ -1102,45 +684,6 @@ impl Engine {
         let now = self.clock.elapsed();
         if let Some(surface) = &mut self.surface {
             surface.mark_busy(now);
-        }
-    }
-
-    /// The scene the preview frame draws, and the short edge it is framed on:
-    /// the settings framed for the frame the renderer holds, after the tier's
-    /// cap, and for the anchor screen (plan decision 4).
-    fn preview_output(&self) -> (OutputParams, f32) {
-        let (width, height) = self.renderer.size();
-        let short_edge = framing::preview_short_edge(height, self.preview_screen);
-        let framing =
-            framing::output_framing(Framing::from(&self.params), width, height, short_edge);
-        (framing.applied_to(&self.params), short_edge)
-    }
-
-    /// Take a monitor list in, from a publish or from a recheck that found a
-    /// new layout, for the preview to resolve its anchor screen against.
-    pub(super) fn see_monitors(&mut self, monitors: &[crate::display::Monitor]) {
-        self.preview_monitors = monitors.to_vec();
-        self.update_preview_screen();
-    }
-
-    /// Resolve the preview's anchor screen again, and draw the preview again
-    /// when that changed its framing.
-    ///
-    /// A screen of another size but the same shape frames the preview the
-    /// same way, and so does a landscape screen standing in for none, so the
-    /// frame already drawn is the answer. Drawing it again would cost a frame
-    /// and close the transcoder's pause gate for nothing.
-    fn update_preview_screen(&mut self) {
-        let screen = preview_screen_of(&self.preview_monitors, self.anchor_monitor.as_deref());
-        if screen == self.preview_screen {
-            return;
-        }
-        debug!(?screen, "the preview's anchor screen changed");
-        let before = self.preview_output();
-        self.preview_screen = screen;
-        if self.preview_output() != before {
-            self.dirty = true;
-            self.retime_sky();
         }
     }
 
@@ -1217,121 +760,6 @@ impl Engine {
         }
     }
 
-    /// Ask the tile loader for the tiles the preview wants under `sky`, and
-    /// every export waiting for its tiles, before the frame is drawn, so the
-    /// page table it draws with is held to the preview's cap.
-    ///
-    /// The preview is resolved under the sky of the instant it shows, and
-    /// the exports under the time setting's, which is the one they are drawn
-    /// at; the two are one sky but during an excursion. While an excursion
-    /// runs, the motion observer watches the Sun as well as the camera, and
-    /// the camera the preview shows rather than the one the settings hold, so
-    /// in the Sun-fixed mode the read-ahead follows the Earth's turn; outside
-    /// one it watches the held camera alone, as a drag always was. A run
-    /// starting or stopping changes what is watched, which is not a move.
-    ///
-    /// In Blend mode the set has one Sun to choose the day and the night by:
-    /// the setting's while a wallpaper or an export waits, as the month in
-    /// force is (plan departure 9), and the preview's otherwise.
-    fn want_tiles(&mut self, sky: &SkyState) {
-        let exports_sky = if self.excursion.is_some() && self.held.is_none() {
-            sky::compute_sky_state_for(self.export_instant())
-        } else {
-            sky.clone()
-        };
-        let sun = if self.outputs_waiting() {
-            exports_sky.sun_direction
-        } else {
-            sky.sun_direction
-        };
-        let running = self.excursion.as_ref().is_some_and(Excursion::is_running);
-        let (preview, _) = self.preview_output();
-        let Some(surface) = &mut self.surface else {
-            return;
-        };
-        let (width, height) = self.renderer.size();
-        let mut outputs = vec![tile_output(&preview, sky, width, height, false)];
-        outputs.extend(self.wallpaper_shots.iter().map(|shot| {
-            tile_output(
-                &shot.framing.applied_to(&self.params),
-                &exports_sky,
-                shot.width,
-                shot.height,
-                true,
-            )
-        }));
-        outputs.extend(self.exports.iter().map(|export| {
-            tile_output(
-                &framing::screen_framing(Framing::from(&self.params), export.width, export.height)
-                    .applied_to(&self.params),
-                &exports_sky,
-                export.width,
-                export.height,
-                true,
-            )
-        }));
-        let view = View {
-            outputs: &outputs,
-            month: surface.month(),
-            ahead: surface.ahead(),
-            surfaces: surfaces_for(&self.params, sun),
-            texture_resolution: self.renderer.texture_resolution(),
-            drag: surface.drag(
-                &if running {
-                    self.params.camera_at(sky)
-                } else {
-                    self.params.held_camera()
-                },
-                // Outside a run the Sun's motion is the live clock's, which the
-                // read-ahead has never treated as a drag.
-                if running {
-                    sky.sun_direction
-                } else {
-                    glam::Vec3::ZERO
-                },
-                if running { Watched::Run } else { Watched::Held },
-                self.clock.elapsed(),
-            ),
-        };
-        surface.want_tiles(&view, &mut self.renderer);
-        self.wanted_sky = Some(exports_sky);
-    }
-
-    /// Bring the wanted set up to date with the outputs as they stand,
-    /// without drawing: for renders planned while a cube is still on its
-    /// way, whose tiles are read ahead of it.
-    fn want_now(&mut self) {
-        let sky = self.sky_state();
-        self.want_tiles(&sky);
-    }
-
-    /// The camera the motion observer last watched, for deciding whether it
-    /// has rested: the one the preview shows while an excursion runs.
-    fn watched_camera(&self) -> crate::scene::camera::CameraParams {
-        if self.excursion.as_ref().is_some_and(Excursion::is_running) {
-            self.params.camera_at(&self.sky_state())
-        } else {
-            self.params.held_camera()
-        }
-    }
-
-    /// Returns whether a new frame was drawn. Emitting it is `tick`'s, so that
-    /// a tick asks the preview target for its pixels once however it got here.
-    fn render_if_dirty(&mut self) -> bool {
-        if !self.dirty {
-            return false;
-        }
-        let (outcome, _) = self.draw(self.preview_instant(), true);
-        self.dirty = false;
-        if matches!(outcome, RenderOutcome::Rendered { first_frame: true }) {
-            info!("first frame rendered");
-        }
-        if matches!(outcome, RenderOutcome::Rendered { .. }) {
-            self.mark_busy();
-        }
-        matches!(outcome, RenderOutcome::Rendered { .. })
-    }
-
     /// Write the memory report to the log once, the first time the scene is
     /// fully loaded.
     ///
@@ -1344,37 +772,6 @@ impl Engine {
         }
         self.memory_dumped = true;
         debug!("\n{}", self.renderer.memory_report(&self.adapter_key));
-    }
-
-    /// Read the preview target back and hand the pixels to the client, saying
-    /// whether one got there.
-    ///
-    /// A readback that fails costs this frame and nothing more, and the caller
-    /// keeps whatever debt it was paying, so the next tick tries again. Only the
-    /// first failure of a run is logged, because the retry is every 50 ms and a
-    /// device that is gone stays gone. A device that is gone for good says so on
-    /// the paths that have somewhere to report it.
-    fn emit_preview(&mut self) -> bool {
-        let (width, height) = self.renderer.size();
-        let rgba = match self.renderer.read_preview_pixels() {
-            Ok(rgba) => rgba,
-            Err(e) => {
-                if !self.preview.readback_failed {
-                    self.preview.readback_failed = true;
-                    warn!(error = %e, "the preview frame could not be read back");
-                }
-                return false;
-            }
-        };
-        self.preview.readback_failed = false;
-        self.emit(EngineEvent::PreviewFrame {
-            rgba,
-            width,
-            height,
-            short_edge: self.drawn_short_edge,
-            instant: self.drawn_instant,
-        });
-        true
     }
 
     /// Make sure a frame exists to replay, with a current sun direction.
@@ -1443,306 +840,11 @@ impl Engine {
     }
 }
 
-/// The mailbox the engine will use, with its slot count checked against the
-/// textures this engine was configured with.
-///
-/// Checked rather than trusted, and before the device exists, because neither
-/// way of getting it wrong is visible where it happens. Too few slots drops the
-/// posts for the high ones, leaving those slots waiting for a load that was
-/// thrown away; too many hands the consumer a slot index its own array does not
-/// have, which is a panic in the middle of a session. Failing here means failing
-/// before `ready` is sent, so `start` reports a thread that never got as far as
-/// its adapter rather than handing back a handle to a thread that quietly died.
-fn checked_mailbox(
-    mailbox: Option<TextureMailbox>,
-    slots: SlotLayout,
-    paths: usize,
-) -> TextureMailbox {
-    if let Some(mailbox) = &mailbox {
-        assert_eq!(
-            mailbox.slot_count(),
-            slots.count(),
-            "the texture mailbox must have one slot per texture: the grid, \
-             {paths} file-backed, the cloud overlay and its background"
-        );
-    }
-    mailbox.unwrap_or_else(|| TextureMailbox::new(slots.count()))
-}
-
-/// One output of the wanted set: `framed` is the scene with the output's
-/// framing applied, as the render takes it (`OutputFraming::applied_to`), and its
-/// camera is resolved under `sky`, the sky the output is drawn under, so the
-/// tiles and the picture cannot disagree on what is in the frame.
-fn tile_output(
-    framed: &OutputParams,
-    sky: &SkyState,
-    width: u32,
-    height: u32,
-    export: bool,
-) -> Output {
-    Output {
-        camera: framed.camera_at(sky),
-        width,
-        height,
-        export,
-    }
-}
-
-/// The size of the screen a wallpaper plan would be anchored to, the one the
-/// preview is framed for, or `None` where the list has no screen with pixels.
-fn preview_screen_of(
-    monitors: &[crate::display::Monitor],
-    anchor: Option<&str>,
-) -> Option<(u32, u32)> {
-    let anchor = layout::resolve_anchor(monitors, anchor)?;
-    let monitor = &monitors[anchor.index];
-    (monitor.width > 0 && monitor.height > 0).then_some((monitor.width, monitor.height))
-}
-
-/// Start feeding the cube surface, when every face is there and there is a
-/// cache directory to build its packs in.
-fn start_surface(
-    cache_dir: Option<&std::path::PathBuf>,
-    mut transcoder: TranscoderConfig,
-    now: Duration,
-    wake: &crate::notify::NotifyFn,
-    tiles: &LoaderConfig,
-) -> Option<SurfaceFeed> {
-    if !transcoder.textures.is_complete() {
-        return None;
-    }
-    let Some(dir) = cache_dir else {
-        warn!(
-            "the cube faces are there but no cache directory is, so the tile packs cannot be built"
-        );
-        return None;
-    };
-    transcoder.cache_dir.clone_from(dir);
-    Some(SurfaceFeed::start(transcoder, now, Arc::clone(wake), tiles))
-}
-
-/// Open the GPU and tell `start` what was opened, or why nothing was.
-///
-/// One report either way, before anything else can fail: a caller blocked on
-/// `ready` gets an adapter it can name or an error it can put in front of the
-/// user, and never silence.
-fn open_gpu(
-    force_software: bool,
-    ready: &Sender<Result<AdapterReport, String>>,
-) -> Result<crate::wgpu_init::WgpuContext, String> {
-    let gpu = match crate::wgpu_init::init(force_software) {
-        Ok(gpu) => gpu,
-        Err(reason) => {
-            let _ = ready.send(Err(reason.clone()));
-            return Err(reason);
-        }
-    };
-    let _ = ready.send(Ok(AdapterReport {
-        info: gpu.adapter_info.clone(),
-        key: gpu.adapter_key.clone(),
-        supported_sample_counts: gpu.supported_sample_counts.clone(),
-    }));
-    crate::memory::log_memory_usage("engine: after wgpu init");
-    Ok(gpu)
-}
-
-/// Resolve a requested MSAA count against the adapter and the tier, saying so
-/// when the answer is not what was asked for.
-///
-/// The single place a sample count becomes real: a config file, a combo box
-/// built against a different adapter, or a stale saved setting all funnel
-/// through here rather than into `create_render_textures`, where an unsupported
-/// count is a wgpu validation error that kills the engine thread.
-///
-/// `announced` is the request that has already been reported, so a setting the
-/// user pushes again is logged once rather than on every arrival. `None` where
-/// nothing has been reported yet, which is the engine's own construction.
-fn resolve_and_warn(requested: u32, supported: &[u32], max: u32, announced: Option<u32>) -> u32 {
-    let resolved = resolve_sample_count(requested, supported, max);
-    if resolved != requested && announced != Some(requested) {
-        warn!(
-            requested,
-            using = resolved,
-            supported = ?supported,
-            "MSAA sample count is not available, falling back"
-        );
-    }
-    resolved
-}
-
 /// Two sentences for the status line, where either may be empty.
 fn join_notes(first: String, second: String) -> String {
     match (first.is_empty(), second.is_empty()) {
         (true, _) => second,
         (_, true) => first,
         _ => format!("{first}; {second}"),
-    }
-}
-
-/// Clamp a requested preview size to the tier's cap, keeping the aspect ratio
-/// as closely as whole pixels allow, and never below one pixel either way.
-///
-/// Every preview frame drawn after a [`EngineCommand::SetPreviewSize`] of
-/// `requested` has this size, which is how a client tells the frame for the
-/// size it sent last from one drawn before.
-#[must_use]
-pub fn preview_target_size(requested: (u32, u32), quality: QualityTier) -> (u32, u32) {
-    let (mut w, mut h) = requested;
-    let max_w = quality.max_preview_width();
-    if w > max_w {
-        let scaled = (u64::from(h) * u64::from(max_w) + u64::from(w) / 2) / u64::from(w);
-        h = scaled.try_into().unwrap_or(u32::MAX);
-        w = max_w;
-    }
-    (w.max(1), h.max(1))
-}
-
-/// How often the sky schedule redraws a scene drawn at live time, for a
-/// preview framed on a short edge of `preview_short_edge` pixels
-/// ([`framing::preview_short_edge`]) that is shown or not.
-///
-/// [`SKY_INTERVAL`], except for a Sun-fixed camera under live time with the
-/// preview shown: the surface beneath that camera crosses the frame at about
-/// `focal * EARTH_TURN / (distance - 1)` pixels a second, so the interval is
-/// the time it takes to move one pixel, clamped between [`SKY_FLOOR`] and
-/// [`SKY_INTERVAL`]. A hidden preview has nobody to show a frame to, and an
-/// Earth-fixed camera or an overridden instant does not move with the turn.
-fn sky_interval(
-    params: &SceneParams,
-    excursion: bool,
-    preview_short_edge: f32,
-    shown: bool,
-) -> Duration {
-    if !shown || !params.sun_fixed || !params.time.is_live() || excursion {
-        return SKY_INTERVAL;
-    }
-    let camera = &params.camera;
-    let distance = crate::scene::camera::zoom_to_distance(camera.zoom);
-    let focal = preview_short_edge / (2.0 * (camera.fov_deg.to_radians() / 2.0).tan());
-    let pixels_a_second = focal * EARTH_TURN / (distance - 1.0);
-    Duration::try_from_secs_f32(pixels_a_second.recip())
-        .map_or(SKY_INTERVAL, |pixel| pixel.clamp(SKY_FLOOR, SKY_INTERVAL))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preview_size_below_the_cap_comes_back_as_asked() {
-        for tier in [QualityTier::Low, QualityTier::Medium, QualityTier::High] {
-            let widest = tier.max_preview_width().min(3841);
-            for size in [(1, 1), (widest / 3, 200), (widest - 1, 641), (widest, 2161)] {
-                assert_eq!(preview_target_size(size, tier), size, "{tier:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn preview_size_above_the_cap_keeps_the_aspect_at_the_caps_width() {
-        for tier in [QualityTier::Low, QualityTier::Medium] {
-            let cap = tier.max_preview_width();
-            for (rw, rh) in [
-                (cap * 3, cap * 2 - 1),
-                (cap + 641, 1439),
-                (cap * 4, 917),
-                (cap + 1, 3),
-            ] {
-                let (w, h) = preview_target_size((rw, rh), tier);
-                assert_eq!(w, cap, "{rw}x{rh} at {tier:?}");
-                let ideal = f64::from(rh) * f64::from(cap) / f64::from(rw);
-                assert!(
-                    (f64::from(h) - ideal).abs() <= 0.5,
-                    "{rw}x{rh} at {tier:?} came back {w}x{h}, ideal height {ideal}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn preview_size_is_never_zero() {
-        for tier in [QualityTier::Low, QualityTier::Medium, QualityTier::High] {
-            assert_eq!(preview_target_size((0, 0), tier), (1, 1));
-            assert_eq!(preview_target_size((0, 300), tier), (1, 300));
-            assert_eq!(preview_target_size((300, 0), tier), (300, 1));
-        }
-        assert_eq!(preview_target_size((100_000, 1), QualityTier::Low).1, 1);
-    }
-
-    #[test]
-    fn preview_size_cap_grows_with_the_tier() {
-        let low = preview_target_size((3840, 2160), QualityTier::Low);
-        let medium = preview_target_size((3840, 2160), QualityTier::Medium);
-        let high = preview_target_size((3840, 2160), QualityTier::High);
-        assert!(low.0 < medium.0);
-        assert!(medium.0 < high.0);
-        assert_eq!(high.0, QualityTier::High.max_preview_width().min(3840));
-    }
-
-    fn sun_fixed_live(zoom: f32) -> SceneParams {
-        let mut params = SceneParams {
-            sun_fixed: true,
-            ..SceneParams::default()
-        };
-        params.camera.zoom = zoom;
-        params.time = crate::scene::scene_time::SceneTime::Live;
-        params
-    }
-
-    /// One pixel of the turn at the camera's own lens and distance, by the
-    /// geometry: the point beneath the camera moves `EARTH_TURN` radii a
-    /// second at `distance - 1` from the eye.
-    #[test]
-    fn a_shown_sun_fixed_preview_redraws_once_a_pixel_of_the_turn() {
-        let params = sun_fixed_live(crate::scene::camera::distance_to_zoom(8.0));
-        let short_edge = 1080.0;
-        let focal = short_edge / (2.0 * (params.camera.fov_deg.to_radians() / 2.0).tan());
-        let expected = 7.0 / (focal * EARTH_TURN);
-        let interval = sky_interval(&params, false, short_edge, true);
-        approx::assert_relative_eq!(interval.as_secs_f32(), expected, max_relative = 1e-3);
-        assert!(SKY_FLOOR < interval && interval < SKY_INTERVAL);
-    }
-
-    /// A closer camera and a taller preview both move the surface faster
-    /// across the frame, down to the floor and never below it.
-    #[test]
-    fn the_interval_shortens_with_the_zoom_and_the_preview_down_to_the_floor() {
-        let far = sky_interval(&sun_fixed_live(0.5), false, 720.0, true);
-        let near = sky_interval(&sun_fixed_live(0.3), false, 720.0, true);
-        let taller = sky_interval(&sun_fixed_live(0.5), false, 1440.0, true);
-        assert!(near < far, "{near:?} against {far:?}");
-        assert!(taller < far, "{taller:?} against {far:?}");
-        assert_eq!(
-            sky_interval(&sun_fixed_live(0.0), false, 2160.0, true),
-            SKY_FLOOR
-        );
-        assert_eq!(
-            sky_interval(&sun_fixed_live(1.0), false, 64.0, true),
-            SKY_INTERVAL
-        );
-    }
-
-    /// Hidden, Earth-fixed, or at an overridden instant, the picture has no
-    /// reason to be redrawn more often than the Sun and the stars need.
-    #[test]
-    fn only_a_shown_sun_fixed_camera_at_live_time_shortens_the_interval() {
-        let live = sun_fixed_live(0.0);
-        assert!(sky_interval(&live, false, 1080.0, true) < SKY_INTERVAL);
-        assert_eq!(sky_interval(&live, false, 1080.0, false), SKY_INTERVAL);
-        let earth = SceneParams {
-            sun_fixed: false,
-            ..live
-        };
-        assert_eq!(sky_interval(&earth, false, 1080.0, true), SKY_INTERVAL);
-        let mut overridden = live;
-        overridden.time =
-            crate::scene::scene_time::SceneTime::fixed(time::OffsetDateTime::UNIX_EPOCH);
-        assert_eq!(sky_interval(&overridden, false, 1080.0, true), SKY_INTERVAL);
-        assert_eq!(
-            sky_interval(&live, true, 1080.0, true),
-            SKY_INTERVAL,
-            "an excursion counts as a fixed time"
-        );
-        assert_eq!(sky_interval(&live, false, 0.0, true), SKY_INTERVAL);
     }
 }

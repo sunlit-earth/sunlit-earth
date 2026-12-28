@@ -1,7 +1,5 @@
 //! Frames, the preview switch, and rendering to a file.
 
-use std::time::Duration;
-
 use sunlit_core::display::layout::DisplayMode;
 use sunlit_core::engine::EngineCommand;
 use sunlit_core::params::SceneParams;
@@ -25,7 +23,7 @@ fn unchanged_parameters_do_not_produce_another_frame() {
         .engine
         .send(EngineCommand::UpdateParams(Box::new(params)));
     assert!(
-        harness.drained_frame(Duration::from_millis(500)).is_none(),
+        harness.drained_frame().is_none(),
         "an identical scene must not be re-rendered"
     );
 }
@@ -91,7 +89,7 @@ fn switching_the_preview_on_owes_a_frame_and_switching_it_off_stops_them() {
         .engine
         .send(EngineCommand::UpdateParams(Box::new(moved)));
     assert!(
-        harness.drained_frame(Duration::from_millis(500)).is_none(),
+        harness.drained_frame().is_none(),
         "no frames should be delivered while the preview is off"
     );
 

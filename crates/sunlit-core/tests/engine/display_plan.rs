@@ -1,7 +1,6 @@
 //! What each display mode publishes, and to which screen.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use sunlit_core::config::QualityTier;
 use sunlit_core::display::layout::DisplayMode;
@@ -412,7 +411,7 @@ fn an_unsupported_sample_count_still_renders() {
     assert_eq!(rgba.len(), (width as usize) * (height as usize) * 4);
     assert!(has_lit_pixels(&rgba));
 
-    harness.drained_frame(Duration::from_millis(300));
+    harness.settle();
     let (rgba, _, _) = harness.frame_after_change(&SceneParams {
         sample_count: 64,
         // Change something visible too, so the frame is not suppressed by the

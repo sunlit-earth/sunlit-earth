@@ -5,24 +5,16 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use sunlit_core::display::Monitor;
-use sunlit_core::engine::DISPLAY_SETTLE;
+use sunlit_core::engine::{DISPLAY_SETTLE, EngineEvent};
 
 use crate::groups::{Watching, plain, watching};
+use crate::harness::TIMEOUT;
 use crate::sinks::{RecordingSink, screen};
 use crate::turns::shared_gpu;
 
-/// How long a case waits for something it expects to happen.
-pub(crate) const CHANGE_TIMEOUT: Duration = Duration::from_secs(20);
-
-/// How long a case waits before concluding that nothing is going to happen.
-///
-/// The engine loop wakes every 50 ms whatever else is going on, so this is
-/// several of its ticks and not a guess at how fast the machine is.
-pub(crate) const NOTHING_HAPPENS_IN: Duration = Duration::from_millis(400);
-
 /// Block until the sink has been asked for its monitors `target` times.
 fn wait_for_queries(sink: &RecordingSink, target: usize) {
-    let deadline = std::time::Instant::now() + CHANGE_TIMEOUT;
+    let deadline = std::time::Instant::now() + TIMEOUT;
     while sink.queries() < target {
         assert!(
             std::time::Instant::now() < deadline,
@@ -53,9 +45,7 @@ fn establish_baseline(group: &Watching) {
     group.sink.set_monitors(layout.clone());
     group.hint();
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
-    let announced = group
-        .next_layout(CHANGE_TIMEOUT)
-        .expect("a layout the engine has not seen before is one it announces");
+    let announced = group.next_layout();
     assert_eq!(announced, layout);
 }
 
@@ -77,7 +67,7 @@ fn a_settled_burst_of_hints_is_one_query_whatever_it_was_made_of() {
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
     wait_for_queries(&group.sink, before + 1);
     assert!(
-        group.next_layout(NOTHING_HAPPENS_IN).is_none(),
+        !group.announces_a_layout(),
         "the layout is the one the engine already knows, so there is nothing to announce"
     );
     assert_eq!(
@@ -92,7 +82,7 @@ fn a_settled_burst_of_hints_is_one_query_whatever_it_was_made_of() {
     }
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
     wait_for_queries(&group.sink, before + 2);
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(
         group.sink.queries(),
         before + 2,
@@ -118,7 +108,7 @@ fn a_hint_during_the_settle_moves_the_deadline_it_found() {
 
     // The first hint's deadline has passed; the second one's has not.
     group.advance(&group.clock, Duration::from_secs(1));
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(
         group.sink.queries(),
         before,
@@ -150,9 +140,7 @@ fn a_layout_that_changed_under_a_published_wallpaper_is_published_again() {
     group.hint();
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
 
-    let announced = group
-        .next_layout(CHANGE_TIMEOUT)
-        .expect("a layout that changed is announced");
+    let announced = group.next_layout();
     assert_eq!(announced, alone);
 
     group
@@ -181,11 +169,11 @@ fn a_layout_that_changed_with_nothing_on_the_desk_is_announced_and_not_published
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
 
     assert_eq!(
-        group.next_layout(CHANGE_TIMEOUT),
-        Some(alone),
+        group.next_layout(),
+        alone,
         "the window still has to be told, so its diagram is not a layout from ten minutes ago"
     );
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert!(
         group.sink.publications().is_empty(),
         "no wallpaper was ever asked for, so a moved screen does not produce one"
@@ -209,11 +197,18 @@ fn a_layout_that_changed_after_a_refusal_is_announced_and_not_published() {
     group.hint();
     group.advance(&group.clock, DISPLAY_SETTLE + Duration::from_secs(1));
 
-    assert_eq!(group.next_layout(CHANGE_TIMEOUT), Some(alone));
-    std::thread::sleep(NOTHING_HAPPENS_IN);
-    assert!(group.sink.publications().is_empty());
+    assert_eq!(group.next_layout(), alone);
+    let after = group.events_after_ticks();
     assert!(
-        group.next_layout(NOTHING_HAPPENS_IN).is_none(),
+        !after
+            .iter()
+            .any(|event| matches!(event, EngineEvent::WallpaperSet(_))),
+        "the refusing sink was asked again for a moved screen"
+    );
+    assert!(
+        !after
+            .iter()
+            .any(|event| matches!(event, EngineEvent::MonitorsChanged(_))),
         "one layout change is one announcement"
     );
 }

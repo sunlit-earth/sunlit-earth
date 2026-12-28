@@ -9,7 +9,6 @@ use sunlit_core::cover::{Cover, CoverProbe, Coverage, Signal};
 use sunlit_core::engine::clock::MockClock;
 use sunlit_core::engine::{COVER_RECHECK, DISPLAY_SETTLE, EngineCommand, EngineEvent};
 
-use crate::display_change::{CHANGE_TIMEOUT, NOTHING_HAPPENS_IN};
 use crate::harness::Harness;
 use crate::sinks::{RecordingSink, screen, two_screens};
 use crate::turns::{Gpu, Group, gpu, shared_gpu};
@@ -144,7 +143,7 @@ fn a_cover_holds_the_auto_refresh_until_it_is_clear_and_then_publishes_once() {
     advance(group, COVER_RECHECK);
     assert!(group.wait_for_publish().is_ok());
     assert_eq!(group.probe.asked(), 3);
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 1, "one held refresh is one publish");
 }
 
@@ -207,9 +206,9 @@ fn a_layout_change_republish_is_held_the_same_way() {
     group.sink.set_monitors(docked.clone());
     group.hint();
     advance(group, DISPLAY_SETTLE + Duration::from_secs(1));
-    assert_eq!(group.next_layout(CHANGE_TIMEOUT), Some(docked));
+    assert_eq!(group.next_layout(), docked);
     assert_eq!(group.probe.asked(), 1);
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 0, "a covered desktop holds the republish");
 
     group.probe.answer(Coverage::Clear);
@@ -296,13 +295,13 @@ fn a_refresh_parked_behind_the_scene_hold_asks_the_probe_at_the_release() {
     scene_hold(group, false);
     advance(group, Duration::from_secs(1));
     assert_eq!(group.probe.asked(), 1, "the release did not ask");
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 0, "a covered desktop holds the refresh");
 
     group.probe.answer(Coverage::Clear);
     advance(group, COVER_RECHECK);
     assert!(group.wait_for_publish().is_ok());
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 1, "one held refresh is one publish");
 }
 
@@ -324,7 +323,7 @@ fn a_cover_released_with_a_refresh_parked_behind_the_scene_hold_publishes_once()
     group.engine.send(EngineCommand::Hold(false));
     assert!(group.wait_for_publish().is_ok());
     advance(group, Duration::from_secs(1));
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 1, "the release and the parked refresh");
 }
 
@@ -348,7 +347,7 @@ fn a_cover_released_with_a_publish_asked_behind_the_scene_hold_publishes_once() 
     group.engine.send(EngineCommand::Hold(false));
     assert!(group.wait_for_publish().is_ok());
     advance(group, Duration::from_secs(1));
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 1, "the release and the asked publish");
 }
 
@@ -370,7 +369,7 @@ fn a_refresh_held_for_a_cover_is_dropped_when_the_auto_refresh_goes_off() {
     group.probe.answer(Coverage::Clear);
     advance(group, COVER_RECHECK);
     advance(group, COVER_RECHECK);
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(group.probe.asked(), 1, "a dropped hold was rechecked");
     assert_eq!(published(group), 0, "a dropped refresh went out");
 }
@@ -387,20 +386,20 @@ fn a_layout_change_held_with_the_refresh_survives_the_auto_refresh_going_off() {
     group.sink.set_monitors(docked.clone());
     group.hint();
     advance(group, DISPLAY_SETTLE + Duration::from_secs(1));
-    assert_eq!(group.next_layout(CHANGE_TIMEOUT), Some(docked));
+    assert_eq!(group.next_layout(), docked);
 
     group.engine.send(EngineCommand::SetAutoRefresh {
         enabled: false,
         interval: INTERVAL,
     });
     group.settle();
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 0);
 
     group.probe.answer(Coverage::Clear);
     advance(group, COVER_RECHECK);
     assert!(group.wait_for_publish().is_ok());
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(published(group), 1, "the held republish went out once");
 }
 

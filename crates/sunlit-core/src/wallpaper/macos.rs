@@ -27,6 +27,7 @@ use objc2_app_kit::{
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL, ns_string};
 use tracing::{debug, info, warn};
 
+use super::Painted as Reached;
 use crate::engine::wallpaper_sink::WallpaperJob;
 
 /// How long the engine thread waits for the main thread to take the wallpaper.
@@ -89,17 +90,15 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
         return Err("this publish has no image for any screen".to_owned());
     }
     let connected: Vec<String> = job.monitors.iter().map(|m| m.id.clone()).collect();
-    let handover = publication.commit(
-        connected.clone(),
-        assignments.iter().map(|a| a.key.clone()).collect(),
-    );
+    // Every screen, since the anchor's picture may go to all of them.
+    let handover = publication.commit(connected.clone(), Reached::only(connected.clone()));
 
     let painted = on_main_thread(assignments, anchor)?;
     info!(screens = painted.painted, "set a wallpaper per screen");
     if !painted.fell_back {
-        handover.confirm_for(painted.keys.clone());
+        handover.confirm_as(Reached::only(painted.keys.clone()));
     } else if painted.refused.is_empty() {
-        handover.confirm_for(connected);
+        handover.confirm_as(Reached::every(connected, "every-screen"));
     }
     Ok(painted.note())
 }

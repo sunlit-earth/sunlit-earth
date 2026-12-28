@@ -308,6 +308,17 @@ impl Backend {
         }
     }
 
+    /// Whether the setter can change what a screen shows that it was not told
+    /// about, a disconnected one above all.
+    ///
+    /// Only the two that address each screen by itself never do: Plasma's
+    /// script skips a containment that is on no screen, and Deepin is called
+    /// once per monitor.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn reaches_unnamed_screens(&self) -> bool {
+        !matches!(self.kind, Kind::Kde | Kind::Deepin { .. })
+    }
+
     /// What to say when the mode asked for more than this desktop reaches.
     ///
     /// Not a failure: the sink does the nearest thing and this is the sentence
@@ -795,7 +806,7 @@ pub fn detect_current() -> Option<Backend> {
 /// The backend a session named `desktop` gets when everything it asks for is
 /// there, which is the table's own answer with no probing in the way.
 #[cfg(test)]
-fn detect(desktop: &str) -> Option<Backend> {
+pub(crate) fn detect(desktop: &str) -> Option<Backend> {
     choose(&choose::fake::FakeSession::complete(desktop))
         .ok()
         .map(|choice| choice.backend)

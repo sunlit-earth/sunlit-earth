@@ -31,6 +31,35 @@ fn in_layout_order(
     placed.into_iter().map(|(_, _, path)| path).collect()
 }
 
+/// What `backend` paints on a session of `connected` screens when told to leave
+/// `left_alone` as they are.
+///
+/// Plasma and Deepin write only to the screens they are given. XFCE writes the
+/// property of every screen it has ever seen, and the setters that take one
+/// image have it for the session, for the outputs that are up, or for a
+/// portal's backend to decide. A session nobody could ask about its screens has
+/// one with no id, and which screen that was is not known either.
+fn painted_by(
+    backend: &crate::desktop::Backend,
+    connected: &[String],
+    left_alone: &[String],
+) -> crate::wallpaper::Painted {
+    let unnamed = connected.iter().any(String::is_empty);
+    crate::wallpaper::Painted {
+        screens: connected
+            .iter()
+            .filter(|screen| !left_alone.contains(screen))
+            .cloned()
+            .collect(),
+        elsewhere: (backend.reaches_unnamed_screens() || unnamed).then(|| {
+            crate::wallpaper::Elsewhere {
+                setter: backend.setter.to_owned(),
+                left_alone: left_alone.to_vec(),
+            }
+        }),
+    }
+}
+
 /// Write the files one desktop's reach calls for, and say where they went. The
 /// setter's success is confirmed on the handover.
 ///
@@ -42,13 +71,13 @@ fn in_layout_order(
 #[cfg(target_os = "linux")]
 fn write_placement(
     job: &WallpaperJob,
-    reach: crate::desktop::Reach,
+    backend: &crate::desktop::Backend,
 ) -> Result<(crate::desktop::Placement, crate::wallpaper::Handover), String> {
     use crate::desktop::{Placement, Reach};
 
-    let screens = || -> Vec<String> { job.monitors.iter().map(|m| m.id.clone()).collect() };
+    let screens: Vec<String> = job.monitors.iter().map(|m| m.id.clone()).collect();
     let mut publication = crate::wallpaper::begin_publication()?;
-    match reach {
+    match backend.reach() {
         Reach::PerMonitor => {
             let written = publication.write_job(job)?;
             let mut per_monitor = Vec::with_capacity(job.monitors.len());
@@ -68,8 +97,8 @@ fn write_placement(
                 .anchor
                 .ok_or_else(|| "this publish has no image for its own anchor".to_owned())?;
             let by_position = in_layout_order(placed);
-            let painted = per_monitor.iter().map(|(id, _)| id.clone()).collect();
-            let handover = publication.commit(screens(), painted);
+            let painted = painted_by(backend, &screens, &untouched);
+            let handover = publication.commit(screens, painted);
             let placement = Placement {
                 per_monitor,
                 untouched,
@@ -84,7 +113,8 @@ fn write_placement(
                 "a view across the screens was asked for without a canvas".to_owned()
             })?;
             let path = publication.write("canvas", &canvas.pixels, canvas.width, canvas.height)?;
-            let handover = publication.commit(screens(), screens());
+            let painted = painted_by(backend, &screens, &[]);
+            let handover = publication.commit(screens, painted);
             let placement = Placement {
                 per_monitor: Vec::new(),
                 untouched: Vec::new(),
@@ -102,7 +132,8 @@ fn write_placement(
                 frame.width,
                 frame.height,
             )?;
-            let handover = publication.commit(screens(), screens());
+            let painted = painted_by(backend, &screens, &[]);
+            let handover = publication.commit(screens, painted);
             Ok((Placement::single(path), handover))
         }
     }
@@ -180,7 +211,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
             return Ok(done());
         }
         Mechanism::Swaybg => {
-            let (placement, handover) = write_placement(job, backend.reach())?;
+            let (placement, handover) = write_placement(job, &backend)?;
             let command = backend
                 .commands(&placement, "")
                 .into_iter()
@@ -199,7 +230,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
             return Ok(done());
         }
         Mechanism::Portal => {
-            let (placement, handover) = write_placement(job, backend.reach())?;
+            let (placement, handover) = write_placement(job, &backend)?;
             let waiting = portal::publish(&placement.single)?;
             // Until the dialog is answered the desktop shows what it showed.
             if waiting.is_none() {
@@ -213,7 +244,7 @@ pub(crate) fn set_wallpaper_job(job: &WallpaperJob) -> Result<String, String> {
                 .join("; "));
         }
     }
-    let (placement, handover) = write_placement(job, backend.reach())?;
+    let (placement, handover) = write_placement(job, &backend)?;
 
     let discovered = match backend.discovery() {
         Some(query) => run(&query)?,
@@ -270,6 +301,96 @@ mod tests {
         let path = |name: &str| Some(std::path::PathBuf::from(name));
         let placed = vec![(1920, 0, path("/right.png")), (0, 0, None)];
         assert_eq!(in_layout_order(placed), vec![None, path("/right.png")]);
+    }
+
+    /// An XFCE session's backdrop properties, written by the real commands.
+    struct Xfce {
+        backend: crate::desktop::Backend,
+        images: std::collections::BTreeMap<String, std::path::PathBuf>,
+    }
+
+    impl Xfce {
+        fn new() -> Self {
+            Self {
+                backend: crate::desktop::detect("XFCE").expect("a backend"),
+                images: std::collections::BTreeMap::new(),
+            }
+        }
+
+        /// Publish to `painted` on a session of `connected` screens.
+        fn publish(&mut self, connected: &[&str], painted: &[&str]) {
+            let ids = |screens: &[&str]| -> Vec<String> {
+                screens.iter().map(|&id| id.to_owned()).collect()
+            };
+            let mut publication = crate::wallpaper::begin_publication().expect("a generation");
+            let pixels = crate::wallpaper::tests::pixels(1, 1, [0, 0, 255, 255]);
+            let path = publication.write("0", &pixels, 1, 1).expect("an image");
+            let placement = crate::desktop::Placement {
+                per_monitor: ids(painted)
+                    .into_iter()
+                    .map(|id| (id, path.clone()))
+                    .collect(),
+                untouched: ids(connected)
+                    .into_iter()
+                    .filter(|id| !painted.contains(&id.as_str()))
+                    .collect(),
+                by_position: Vec::new(),
+                single: path,
+                spanned: false,
+            };
+            let handover = publication.commit(
+                ids(connected),
+                painted_by(&self.backend, &ids(connected), &placement.untouched),
+            );
+
+            let listing = self.images.keys().cloned().collect::<Vec<_>>().join("\n");
+            for command in self.backend.commands(&placement, &listing) {
+                let after = |flag: &str| {
+                    let at = command.args.iter().position(|arg| arg == flag);
+                    command.args[at.expect("the flag") + 1].clone()
+                };
+                let property = after("-p");
+                if property.ends_with("last-image") {
+                    self.images.insert(property, after("-s").into());
+                }
+            }
+            handover.confirm();
+        }
+
+        /// The properties whose file is gone.
+        fn dangling(&self) -> Vec<&String> {
+            let gone = self.images.iter().filter(|(_, image)| !image.exists());
+            gone.map(|(property, _)| property).collect()
+        }
+    }
+
+    /// XFCE's setter also writes the property of a screen that is unplugged, so
+    /// that screen comes back showing a publish that never named it.
+    #[test]
+    fn a_screen_plugged_in_again_still_has_the_file_its_property_names() {
+        use crate::wallpaper::tests::{Scratch, count, reset_published};
+
+        for restarting in [false, true] {
+            let scratch = Scratch::new("xfce_replug");
+            let mut xfce = Xfce::new();
+            let docked = ["laptop", "desk"];
+            for cycle in 0..3 {
+                xfce.publish(&docked, &docked);
+                for step in 0..10 {
+                    let connected = if step < 4 { &docked[..1] } else { &docked[..] };
+                    if restarting {
+                        reset_published();
+                    }
+                    xfce.publish(connected, &["laptop"]);
+                    assert_eq!(
+                        xfce.dangling(),
+                        Vec::<&String>::new(),
+                        "cycle {cycle}, step {step}, restarting: {restarting}"
+                    );
+                    assert!(count(&scratch) <= crate::wallpaper::GENERATIONS_KEPT + 3);
+                }
+            }
+        }
     }
 
     /// A session with nothing in it: no variables, no programs, no processes,

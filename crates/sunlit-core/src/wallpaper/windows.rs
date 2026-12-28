@@ -15,7 +15,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
 };
 
-use super::begin_publication;
+use super::{Painted, begin_publication};
+
+/// The names the two setters that take no monitor go by in the record of what
+/// may be on a disconnected one.
+const SYSTEM_PARAMETERS: &str = "system-parameters";
+const SPAN: &str = "span";
 
 /// Declare this process per-monitor DPI aware, once, before anything asks Win32
 /// where a monitor is.
@@ -287,7 +292,10 @@ pub(crate) fn set_wallpaper_job(
     if job.monitors.len() <= 1 {
         let frame = job.anchor_image()?;
         let path = publication.write("0", &frame.pixels, frame.width, frame.height)?;
-        let handover = publication.commit(screen_ids(), screen_ids());
+        let handover = publication.commit(
+            screen_ids(),
+            Painted::every(screen_ids(), SYSTEM_PARAMETERS),
+        );
         set_wallpaper(&path)?;
         handover.confirm();
         return Ok(String::new());
@@ -298,7 +306,7 @@ pub(crate) fn set_wallpaper_job(
             .canvas()
             .ok_or_else(|| "a view across the screens was asked for without a canvas".to_owned())?;
         let path = publication.write("canvas", &canvas.pixels, canvas.width, canvas.height)?;
-        let handover = publication.commit(screen_ids(), screen_ids());
+        let handover = publication.commit(screen_ids(), Painted::every(screen_ids(), SPAN));
         let api = shell::DesktopWallpaperApi::open()?;
         // Windows does the cutting: one file instead of one per screen, and the
         // path it keeps consistent by itself when a monitor is unplugged.
@@ -319,13 +327,8 @@ pub(crate) fn set_wallpaper_job(
         .zip(written.paths)
         .filter_map(|(monitor, path)| path.map(|path| (monitor, path)))
         .collect();
-    let handover = publication.commit(
-        screen_ids(),
-        images
-            .iter()
-            .map(|(monitor, _)| monitor.id.clone())
-            .collect(),
-    );
+    // Every screen, since the fallback below paints them all.
+    let handover = publication.commit(screen_ids(), Painted::only(screen_ids()));
 
     let api = shell::DesktopWallpaperApi::open()?;
     api.set_position(shell::Position::Fill)?;
@@ -354,7 +357,7 @@ pub(crate) fn set_wallpaper_job(
         let path =
             anchor_path.ok_or_else(|| "this publish has no image for its own anchor".to_owned())?;
         set_wallpaper(&path)?;
-        handover.confirm_for(screen_ids());
+        handover.confirm_as(Painted::every(screen_ids(), SYSTEM_PARAMETERS));
         let anchor = job
             .anchor_monitor()
             .map_or("the anchor", |m| m.label.as_str());
@@ -365,7 +368,7 @@ pub(crate) fn set_wallpaper_job(
     }
 
     info!(screens = painted.len(), "set a wallpaper per monitor");
-    handover.confirm_for(painted);
+    handover.confirm_as(Painted::only(painted));
     let mut notes = Vec::new();
     if !unaddressed.is_empty() {
         notes.push(format!(

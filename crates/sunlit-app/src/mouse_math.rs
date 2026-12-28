@@ -1,6 +1,6 @@
 //! Pure math functions for mouse interaction with the globe.
 //!
-//! They are the arithmetic behind the callbacks `ui_callbacks` registers, kept
+//! They are the arithmetic behind the callbacks `camera_callbacks` registers, kept
 //! apart from the Slint window so they can be tested without one.
 
 use sunlit_core::scene::camera::zoom_to_distance;

@@ -170,7 +170,7 @@ export component MainWindow inherits Window {
     in-out property <bool> version-notice-open;
     in property <string> version-notice-running;
     in property <string> version-notice-launched;
-    // File > Export Image…, which Rust opens and closes through `export.rs`
+    // File > Export Image…, which Rust opens and closes through `export/`
     // so the scene is held while it is open.
     in-out property <bool> export-sheet-open;
     callback open-export-sheet();

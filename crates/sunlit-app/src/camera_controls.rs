@@ -5,7 +5,7 @@
 //! moves by that speed times the time since the previous tick, so a late tick
 //! moves it further rather than slowing it down. All of them move the camera
 //! the way they are pushed, which slides the picture the other way. The
-//! callbacks in `ui_callbacks` read the window, call these and write it back.
+//! callbacks in `camera_callbacks` read the window, call these and write it back.
 
 use sunlit_core::scene::camera::zoom_to_distance;
 

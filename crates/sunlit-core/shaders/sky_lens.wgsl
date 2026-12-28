@@ -1,3 +1,6 @@
+// The lens everything behind the globe is drawn through: from a direction to
+// the frame and back.
+
 /// The horizontal half-extent of the sky lens in projected-plane units. A
 /// direction `theta` from the view axis lands at `tan(theta / 2)`, and this is
 /// what puts the frame's horizontal edge at NDC 1. Mirrored by
@@ -7,7 +10,7 @@
 /// this is the horizontal lens an output derives from it: a wide output or a
 /// span derives a wider one, up to where the lens goes singular at 360, and a
 /// narrow one a narrower one, down to the tangent's zero.
-/// `display::layout::SKY_FOV_MIN` and `SKY_FOV_MAX` are the same numbers and
+/// `scene::sky_lens::SKY_FOV_MIN` and `SKY_FOV_MAX` are the same numbers and
 /// say where they come from.
 fn sky_lens_edge_radius() -> f32 {
     return tan(clamp(uniforms.sky_fov, 1.0, 330.0) * PI / 720.0);

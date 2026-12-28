@@ -3,8 +3,7 @@
 //
 // The diffuse band as a panorama of the whole celestial sphere, sampled per
 // pixel through the inverse of the lens the sprites are projected with. It is
-// the first draw of the pass; its source position here is after the Sun only
-// because `sky_lens_direction` has to be declared before it is called.
+// the first draw of the pass.
 // ---------------------------------------------------------------------------
 
 /// Where the loader's own orientation pass leaves right ascension zero.

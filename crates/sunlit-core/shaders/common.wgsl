@@ -1,3 +1,6 @@
+// What the other sections share: the uniform block, the bindings, the mesh's
+// vertices, and the helpers more than one of them calls.
+
 struct Uniforms {
     mvp: mat4x4<f32>,              // 64 bytes, offset 0
     sun_dir: vec3<f32>,            // 12 bytes, offset 64

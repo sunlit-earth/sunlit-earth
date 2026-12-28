@@ -4,7 +4,7 @@
 //! block the renderer does.
 
 /// Declares the uniform block once, as the pairing it is: a Rust type and the
-/// WGSL type `shaders/sphere.wgsl` has to declare in the same position.
+/// WGSL type `shaders/common.wgsl` has to declare in the same position.
 ///
 /// The list generates the struct and `UNIFORM_FIELDS`, which the tests below
 /// compare against the shader field for field. That is what stops a field from

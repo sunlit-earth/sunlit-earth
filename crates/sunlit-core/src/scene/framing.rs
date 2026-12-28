@@ -9,7 +9,7 @@
 //! - The Earth lens is `glam::camera::rh::proj::directx::perspective(fov_y, aspect, ..)`, so its scale in
 //!   pixels per unit of tan-space is `height / (2 * tan(fov / 2))` and does not
 //!   depend on the width at all.
-//! - The sky lens is stereographic and anchored the other way: `sphere.wgsl`
+//! - The sky lens is stereographic and anchored the other way: `sky_lens.wgsl`
 //!   builds its NDC as `radial * r / edge * vec2(1, aspect)`, which puts the
 //!   frame's *horizontal* edge at `tan(sky_fov / 4)`, so its scale is
 //!   `width / (2 * tan(sky_fov / 4))` and does not depend on the height.

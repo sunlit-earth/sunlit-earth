@@ -1,7 +1,7 @@
 //! GPU integration tests for the full render pipeline (vertex + fragment shaders).
 //!
-//! Tests the production `sphere.wgsl` and `blend.wgsl` shaders end-to-end,
-//! rendering to a small offscreen texture and asserting behavioral invariants.
+//! Tests the production shader end-to-end, rendering to a small offscreen
+//! texture and asserting behavioral invariants.
 //! Beside them the blend function of the shading alone, and the adapter's BC7
 //! sampling.
 //!

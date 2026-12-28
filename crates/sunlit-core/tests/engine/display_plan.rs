@@ -244,7 +244,7 @@ fn the_anchors_crop_of_a_span_is_the_picture_it_would_have_had_alone() {
 
 /// A canvas taller than the anchor still puts the globe where the anchor had it.
 ///
-/// The weaker half of the identity, and the honest one: `sphere.wgsl` sizes star
+/// The weaker half of the identity, and the honest one: `stars.wgsl` sizes star
 /// sprites against the viewport, so a taller canvas does not draw the same stars
 /// the anchor alone would have. The globe follows the tan-space scaling and does,
 /// which is what this measures: the same disc, the same size, in the same place.

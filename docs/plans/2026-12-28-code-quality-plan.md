@@ -243,6 +243,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 31. **The order of the shader's items changed** (C3). The sky lens stood in four places and the shells in several, so files that keep the order would not be sections. The items themselves are identical, and WGSL does not depend on their order. `common.wgsl` replaces the notes' `uniforms.wgsl`, because it holds shared helpers as well.
 32. **`OutputParams::framed` is gone** (C3). `OutputFraming::applied_to` moved to `params.rs` and is the only way to an `OutputParams`, inside the crate as well. That cut the last cycle, which C4's `scene/framing.rs` had brought in.
 33. **`memory::record_metrics_sample` takes the resolution besides the budget** (C3), so that its warning keeps its fields.
+34. **The e2e run after wave 3 is split.** The Linux and the Windows guest passed on 466b5d27, which has C4. C3 is covered by the runs in both guests after P.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.

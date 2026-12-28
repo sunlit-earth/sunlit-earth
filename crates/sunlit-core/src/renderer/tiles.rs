@@ -21,7 +21,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::assets::tiles::{
-    BlockFormat, Geometry, Pack, PackKind, TILE_LEVELS, TileKey, blob_bytes, decode_bc7, mip_levels,
+    BlockFormat, Geometry, MAX_TILED_LEVELS, Pack, PackKind, TILE_LEVELS, TileKey, blob_bytes,
+    decode_bc7, mip_levels,
 };
 
 use super::surface::{CubeLevel, write_cube_level};
@@ -46,8 +47,13 @@ const KIND_TILE: u16 = 2;
 /// The most layers a page table entry can name.
 pub const MAX_TILE_LAYERS: u32 = 1 << LAYER_BITS;
 
-/// The most tiled levels a page table entry can name.
-pub const MAX_TILED_LEVELS: u32 = 1 << (KIND_SHIFT - STEPS_SHIFT);
+/// How many steps up the bits between the layer and the kind tell apart.
+const STEP_VALUES: u32 = 1 << (KIND_SHIFT - STEPS_SHIFT);
+
+const _: () = assert!(
+    MAX_TILED_LEVELS <= STEP_VALUES,
+    "a page table entry has too few bits for the levels a geometry may have"
+);
 
 /// What one surface draws from at one cell of the page table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +84,7 @@ impl PageEntry {
             Self::Ocean => KIND_OCEAN << KIND_SHIFT,
             Self::Tile { layer, steps } => {
                 assert!(
-                    layer < MAX_TILE_LAYERS && steps < MAX_TILED_LEVELS,
+                    layer < MAX_TILE_LAYERS && steps < STEP_VALUES,
                     "layer {layer} {steps} levels up does not fit a page table entry"
                 );
                 let bits = u16::try_from(steps << STEPS_SHIFT | layer).expect("checked above");
@@ -91,7 +97,7 @@ impl PageEntry {
     #[must_use]
     pub fn decode(bits: u16) -> Option<Self> {
         let layer = u32::from(bits) & (MAX_TILE_LAYERS - 1);
-        let steps = (u32::from(bits) >> STEPS_SHIFT) & (MAX_TILED_LEVELS - 1);
+        let steps = (u32::from(bits) >> STEPS_SHIFT) & (STEP_VALUES - 1);
         match bits >> KIND_SHIFT {
             0 if bits == 0 => Some(Self::Floor),
             KIND_OCEAN if bits == KIND_OCEAN << KIND_SHIFT => Some(Self::Ocean),

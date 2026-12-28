@@ -156,6 +156,9 @@ docs/                 see the table above
 ## Testing conventions
 
 - Test behavior, not constants: changing a preset or a default must not break a test.
+- Prefer the crate's `tests/` folder for new tests. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
+- Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`.
+- When an inline test module grows past about 200 lines, move it to a sibling file: `foo.rs` keeps `#[cfg(test)] mod tests;` and the tests go to `foo/tests.rs`, or to `tests.rs` beside a `mod.rs`. It still reaches private items there.
 - No test resolves user state: `sunlit_core::user_state` panics in a process that has not claimed it, and only `main` claims. A test that wants to see a write holds `scratch_for_this_thread`, and a spawned binary goes through `app_command()`; `docs/testing.md` has the rule under "User state".
 - Float comparisons use `approx::assert_relative_eq!`. GPU tests assert invariants (monotonicity, bounds, visibility), not exact pixels.
 - Golden images run on the software adapter with per-adapter references under `tests/golden/<adapter>/`, listed in `GENERATED_ADAPTERS`; tolerance is a mean channel difference under 2/255 with at most 1% of pixels off by more than 24. A missing case fails; a companion test keeps every pair of references distinguishable.

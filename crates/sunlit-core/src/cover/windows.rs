@@ -26,7 +26,7 @@ pub(super) struct WindowsProbe;
 
 impl WindowsProbe {
     pub(super) fn new() -> Self {
-        crate::wallpaper::ensure_dpi_awareness();
+        crate::display::ensure_dpi_awareness();
         Self
     }
 }

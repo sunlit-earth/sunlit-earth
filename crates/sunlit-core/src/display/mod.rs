@@ -20,6 +20,11 @@ pub mod layout;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
 pub mod watch;
+#[cfg(windows)]
+pub(crate) mod windows;
+
+#[cfg(windows)]
+pub(crate) use windows::ensure_dpi_awareness;
 
 /// One output, as xrandr describes a connected one with a mode assigned.
 ///
@@ -187,7 +192,7 @@ pub fn monitors() -> Option<Vec<Monitor>> {
 
 #[cfg(windows)]
 pub fn monitors() -> Option<Vec<Monitor>> {
-    match crate::wallpaper::enumerate_monitors() {
+    match windows::enumerate_monitors() {
         Ok(monitors) => Some(monitors),
         Err(e) => {
             tracing::warn!(error = %e, "cannot enumerate the monitors");

@@ -209,7 +209,7 @@ fn a_window_that_fits_comes_back_unchanged() {
 #[test]
 #[cfg(windows)]
 fn the_windows_frame_has_borders_and_a_caption_with_a_menu() {
-    crate::wallpaper::ensure_dpi_awareness();
+    crate::display::ensure_dpi_awareness();
     let frame = frame_at(rect(100, 100, 800, 600));
     println!("frame: {frame:?}");
     assert!(frame.left > 0 && frame.left == frame.right, "{frame:?}");

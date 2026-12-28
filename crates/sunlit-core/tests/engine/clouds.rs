@@ -415,7 +415,7 @@ fn has_cloud_texture(harness: &Harness) -> bool {
 
 /// The scene of the switch cases: the grid, with a cloud layer that draws when
 /// it is switched on.
-fn switched(clouds_enabled: bool) -> SceneParams {
+pub(crate) fn switched(clouds_enabled: bool) -> SceneParams {
     SceneParams {
         clouds_enabled,
         cloud_opacity: 0.85,
@@ -617,7 +617,7 @@ fn a_cloud_layer_with_nothing_to_show_says_so_before_the_first_retry() {
 }
 
 /// Block until the layer has settled, and answer whether it is drawn.
-fn first_answer(harness: &Harness) -> bool {
+pub(crate) fn first_answer(harness: &Harness) -> bool {
     let deadline = std::time::Instant::now() + TIMEOUT;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
         if let EngineEvent::CloudsSettled { drawn } = event {
@@ -629,7 +629,7 @@ fn first_answer(harness: &Harness) -> bool {
 }
 
 /// What the engine waits before the first retry, from `cloud_fetcher`.
-const FIRST_RETRY: Duration = Duration::from_secs(15);
+pub(crate) const FIRST_RETRY: Duration = Duration::from_secs(15);
 
 /// Day mode reads the mask itself, for the ocean color, so a publish waits for
 /// it whether the cloud layer is drawn or not. Every pack but the mask's is

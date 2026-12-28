@@ -6,7 +6,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use sunlit_core::engine::EngineCommand;
+use sunlit_core::engine::clock::MockClock;
 
+use crate::clouds::{FIRST_RETRY, first_answer, switched};
 use crate::groups::FIXTURES;
 use crate::harness::{Harness, TIMEOUT};
 use crate::textures::mib;
@@ -30,6 +32,9 @@ fn variant_width_of(url: &str) -> Option<u32> {
 /// replacing one with the other moves wgpu's texture counter.
 struct VariantCloud {
     width: Mutex<u32>,
+    /// Every fetch begun, the failed ones and those answered "unchanged"
+    /// included.
+    attempts: std::sync::atomic::AtomicU64,
     fetches: std::sync::atomic::AtomicU64,
     retargets: Mutex<Vec<String>>,
     /// Every fetch fails while this is set, as an outage would.
@@ -43,6 +48,7 @@ impl VariantCloud {
     fn new(width: u32) -> Self {
         Self {
             width: Mutex::new(width),
+            attempts: std::sync::atomic::AtomicU64::new(0),
             fetches: std::sync::atomic::AtomicU64::new(0),
             retargets: Mutex::new(Vec::new()),
             offline: std::sync::atomic::AtomicBool::new(false),
@@ -60,6 +66,10 @@ impl VariantCloud {
             variant_width / Self::SCALE,
             variant_width / (Self::SCALE * 2),
         )
+    }
+
+    fn attempts(&self) -> u64 {
+        self.attempts.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn fetches(&self) -> u64 {
@@ -84,6 +94,8 @@ impl sunlit_core::assets::cloud_source::CloudSource for VariantCloud {
         &self,
         known_etag: Option<&str>,
     ) -> Result<Option<sunlit_core::assets::cloud_source::CloudImage>, String> {
+        self.attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if self.offline.load(std::sync::atomic::Ordering::SeqCst) {
             return Err("the fixture is offline".to_owned());
         }
@@ -367,4 +379,44 @@ fn a_switch_keeps_the_old_cloud_texture_until_the_new_one_lands() {
         [showing],
         "the old cloud texture must survive a switch the network cannot answer:\n{report}"
     );
+}
+
+/// A poll that falls due while the retry of a failed one is pending waits for
+/// it: a switch during an outage makes no attempt of its own, and the retry
+/// fetches at the width switched to.
+#[test]
+fn a_switch_during_an_outage_waits_for_the_pending_retry() {
+    let _gpu = gpu();
+    let source = Arc::new(VariantCloud::new(VARIANT_WIDE));
+    source.set_offline(true);
+    let cloud = Arc::clone(&source) as Arc<dyn sunlit_core::assets::cloud_source::CloudSource>;
+    let clock = Arc::new(MockClock::new(time::OffsetDateTime::UNIX_EPOCH));
+    let clock_for_config = Arc::clone(&clock);
+    let harness = Harness::start(move |config| {
+        config.texture_resolution = VARIANT_WIDE;
+        config.params = switched(true);
+        config.cloud = Some(cloud);
+        config.cloud_poll_interval = Duration::from_hours(1);
+        config.clock = clock_for_config;
+    });
+    assert!(!first_answer(&harness), "the source is offline");
+    assert_eq!(source.attempts(), 1);
+
+    harness.set_texture_resolution(VARIANT_NARROW);
+    harness.finish_a_few_ticks();
+    std::thread::sleep(POLL_FAILS_WITHIN);
+    assert_eq!(
+        source.attempts(),
+        1,
+        "the switch made an attempt while the retry was pending"
+    );
+
+    source.set_offline(false);
+    harness.advance(&clock, FIRST_RETRY);
+    wait_for_cloud_size(
+        &harness,
+        VariantCloud::image_size(VARIANT_NARROW),
+        "the retry",
+    );
+    assert_eq!(source.fetches(), 1, "one download, of the variant wanted");
 }

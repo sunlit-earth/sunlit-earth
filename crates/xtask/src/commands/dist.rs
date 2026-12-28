@@ -35,7 +35,6 @@ use crate::guest::toolchain::Toolchain;
 use crate::provider;
 use crate::provider::target::{Image, Target};
 use crate::runner::{Cmd, Runner};
-use crate::store::cache;
 use crate::store::state::StartReason;
 use crate::store::{self, Store};
 use crate::util;
@@ -59,12 +58,12 @@ impl Which {
     }
 }
 
-/// What a run was asked for: which targets, and the four flags.
+/// What a run was asked for: which targets, and the flags.
 ///
-/// Four flags of one command line rather than a state machine, which is why
+/// Flags of one command line rather than a state machine, which is why
 /// `struct_excessive_bools` is allowed here: they are independent answers to
 /// independent questions and naming them together is the point. Which targets
-/// is in here with them because one of the four is not a property of a target on
+/// is in here with them because one of the flags is not a property of a target on
 /// its own: `--keep` keeps the last guest of the whole run, so deciding it needs
 /// to know what else the run is going to boot.
 #[allow(clippy::struct_excessive_bools)]
@@ -74,9 +73,6 @@ pub struct Options {
     pub keep: bool,
     /// Whether to run the binary in the desktop image afterwards.
     pub verify: bool,
-    /// Whether an earlier build in this image may hand anything to this one.
-    /// `false` is goal 4 in its original form, on demand.
-    pub cache: bool,
     pub allow_expired: bool,
     pub allow_dirty: bool,
 }
@@ -124,7 +120,7 @@ pub fn kept_summary(image: Image) -> String {
 
 /// How long a release build may take inside a guest.
 ///
-/// A cold build with fat LTO and one codegen unit on eight virtual cores, plus
+/// A build with fat LTO and one codegen unit on eight virtual cores, plus
 /// the crate download, lands between fifteen and forty minutes. Two hours is
 /// generous on purpose: the cost of a timeout that is too short is a discarded
 /// build, and the cost of one too long is waiting. It sits under the three hours
@@ -335,71 +331,10 @@ pub fn missing_toolchain(image: Image) -> String {
 
 /// Where the guest keeps the build directory.
 ///
-/// Decision 25: out of the source tree, so the `rm -rf src` and the fresh
-/// extraction at the top of every job cannot touch it, the archive has one fixed
-/// path on both operating systems, and the executable is copied from a path that
-/// does not move with the source layout.
+/// Out of the source tree, so the `rm -rf src` and the fresh extraction at the
+/// top of every job cannot touch it, and the executable is copied from a path
+/// that does not move with the source layout.
 pub const GUEST_TARGET_DIR: &str = "cargo-target";
-
-/// Where the job writes the archives the host pulls back out.
-///
-/// A directory of its own, so what the job packed can never be mistaken for
-/// what the host copied in: an archive to restore sits at the guest root beside
-/// the source archive, and one to save is written in here.
-pub const GUEST_CACHE_OUT: &str = "cache";
-
-/// Where the host copies a cache archive to, for the job to unpack.
-pub fn guest_cache_in(target: Target, kind: cache::Kind) -> String {
-    guest_join(target, provider::guest_root(target), &kind.archive())
-}
-
-/// Where the job writes one for the host to pull.
-pub fn guest_cache_out(target: Target, kind: cache::Kind) -> String {
-    let dir = guest_join(target, provider::guest_root(target), GUEST_CACHE_OUT);
-    guest_join(target, &dir, &kind.archive())
-}
-
-/// What the build job does about the cache.
-///
-/// Decided on the host before the guest boots, so the script carries exactly the
-/// clauses this run needs rather than a set of conditionals over files that may
-/// or may not be there.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CacheJob {
-    /// The archives the host copied in, to unpack before the build.
-    pub restore: Vec<cache::Kind>,
-    /// The archives to pack afterwards, for the host to pull.
-    pub save: Vec<cache::Kind>,
-}
-
-/// The file the job writes to say what it actually packed.
-pub const CACHE_REPORT: &str = "cache.txt";
-
-/// What every crate of this workspace's fingerprint directory is named after.
-///
-/// `sunlit-core` and `sunlit-earth` are the two a release build compiles, and
-/// cargo files each unit's fingerprint under its own package name and a hash.
-/// Nothing else in the build directory begins with this.
-pub const WORKSPACE_FINGERPRINTS: &str = "sunlit-*";
-
-/// What a `cache.txt` line says was packed.
-const PACKED: &str = "packed ";
-
-/// Which archives the guest says it wrote.
-///
-/// The guest's own statement rather than the host's intention: a pack can fail
-/// on disk space after a build has already succeeded, and that must cost the
-/// cache rather than the build.
-pub fn parse_packed(text: &str) -> Vec<cache::Kind> {
-    text.lines()
-        .filter_map(|line| line.trim().strip_prefix(PACKED))
-        .filter_map(|slug| {
-            cache::Kind::ALL
-                .into_iter()
-                .find(|kind| kind.slug() == slug.trim())
-        })
-        .collect()
-}
 
 /// The build job.
 ///
@@ -411,54 +346,16 @@ pub fn parse_packed(text: &str) -> Vec<cache::Kind> {
 /// 1.28.1 restored behind a variable; it is a no-op when the image already
 /// carries the channel.
 ///
-/// The source is extracted with `-m` and the cached trees deliberately without
-/// it (decision 23). `git archive` stamps its entries with the commit's own
-/// time, so rebuilding an older commit over a newer cache would otherwise
-/// present cargo with sources older than the artifacts and produce a binary of
-/// the previous commit under this commit's record. The cached trees keep the
-/// times they were archived with, because their whole value is that nothing in
-/// them looks newer than what was built from it.
-///
-/// That argument is about clocks, so it is not left to hold on its own: a
-/// restored build directory gives up this workspace's own fingerprints and the
-/// binary they link to before the build starts. A fingerprint that is not there
-/// is a unit cargo rebuilds whatever the times say, so `sunlit-core` and
-/// `sunlit-earth` are compiled from the extracted source in every warm build,
-/// and what the cache serves is the dependency tree `--locked` pins. Deleting
-/// the binary alone would not do it: cargo would notice the missing output and
-/// relink it out of whatever rlibs it still believed in.
-///
-/// A restore that fails clears what it was writing into and the build goes on
-/// cold, and a pack that fails costs the cache and not the build: by the time
-/// either happens the binary is either not built yet or already in the artifacts
-/// directory. The drop is the one step of the three that may end the build,
-/// because it is the guarantee rather than the convenience, and a guarantee
-/// that quietly did not happen is the binary of another commit. `set -e` is
-/// what says so on Linux; the Windows job looks at the directories again,
-/// since its `rmdir` runs in a loop whose errorlevel is its last iteration's.
-///
-/// Every cache step says what it cost, because the risk this cache was weighed
-/// against is that moving a gigabyte costs more than the compiling it saves and
-/// a whole-build total cannot be taken apart afterwards. The two jobs say it
-/// differently. bash has `SECONDS`, a counter that costs nothing to read, so
-/// the Linux job prints a duration. `cmd.exe` has no arithmetic on its own clock
-/// that is not either a process spawn per reading or a bet on the locale's time
-/// format, so the Windows job prints `%TIME%` on either side of each step and
-/// leaves the subtraction to whoever reads the log: two readings that cannot be
-/// wrong beat one number that can. The host times its own two copies itself and
-/// puts them in the record.
-///
 /// The last two steps are what make the release claims checkable on the host:
 /// the toolchain that built it, and the binary's own imports as the builder's
 /// tools report them.
-#[allow(clippy::too_many_lines)]
-pub fn build_job(target: Target, pinned: &Toolchain, cache_job: &CacheJob) -> String {
+pub fn build_job(target: Target, pinned: &Toolchain) -> String {
     let channel = &pinned.channel;
     match target {
         Target::Linux => {
             let root = crate::provider::GUEST_ROOT_LINUX;
             let exe = exe_name(target);
-            let mut script = format!(
+            format!(
                 "#!/usr/bin/env bash\n\
                  set -euo pipefail\n\
                  root={root}\n\
@@ -468,41 +365,8 @@ pub fn build_job(target: Target, pinned: &Toolchain, cache_job: &CacheJob) -> St
                  cargo=\"$HOME/.cargo/bin/cargo\"\n\
                  rustc=\"$HOME/.cargo/bin/rustc\"\n\
                  rustup=\"$HOME/.cargo/bin/rustup\"\n\
-                 \"$rustup\" toolchain install {channel} --profile minimal\n"
-            );
-            for kind in &cache_job.restore {
-                let (into, clear) = match kind {
-                    cache::Kind::Registry => (
-                        "\"$HOME\"",
-                        "\"$HOME/.cargo/registry\" \"$HOME/.cargo/git\"",
-                    ),
-                    cache::Kind::Target => ("\"$root\"", "\"$CARGO_TARGET_DIR\""),
-                };
-                let _ = write!(
-                    script,
-                    "echo 'cache: unpacking {label}'\n\
-                     unpack_started=$SECONDS\n\
-                     if tar -xf \"$root/{archive}\" -C {into}; then\n  \
-                       echo \"cache: unpacked {label} in $((SECONDS - unpack_started))s\"\n\
-                     else\n  \
-                       echo 'cache: {label} did not unpack; building cold'\n  \
-                       rm -rf {clear}\n\
-                     fi\n",
-                    label = kind.label(),
-                    archive = kind.archive(),
-                );
-                if *kind == cache::Kind::Target {
-                    let _ = write!(
-                        script,
-                        "echo 'cache: dropping this workspace out of the restored build directory'\n\
-                         rm -rf \"$CARGO_TARGET_DIR/release/.fingerprint\"/{WORKSPACE_FINGERPRINTS} \
-                         \"$CARGO_TARGET_DIR/release/{exe}\"\n"
-                    );
-                }
-            }
-            let _ = write!(
-                script,
-                "rm -rf \"$root/src\"\n\
+                 \"$rustup\" toolchain install {channel} --profile minimal\n\
+                 rm -rf \"$root/src\"\n\
                  tar -xmf \"$root/src.tar\" -C \"$root\"\n\
                  cd \"$root/src\"\n\
                  \"$cargo\" \"+{channel}\" build --release --locked -p sunlit-earth\n\
@@ -517,55 +381,15 @@ pub fn build_job(target: Target, pinned: &Toolchain, cache_job: &CacheJob) -> St
                    readelf -d \"$exe\"\n  \
                    echo '== objdump -T'\n  \
                    objdump -T \"$exe\"\n\
-                 }} > \"$SUNLIT_E2E_ARTIFACTS/deps.txt\"\n"
-            );
-            if !cache_job.save.is_empty() {
-                let _ = writeln!(script, "mkdir -p \"$root/{GUEST_CACHE_OUT}\"");
-            }
-            for kind in &cache_job.save {
-                let out = format!("$root/{GUEST_CACHE_OUT}/{}", kind.archive());
-                match kind {
-                    cache::Kind::Registry => {
-                        let _ = write!(
-                            script,
-                            "members=\"\"\n\
-                             if [ -d \"$HOME/.cargo/registry\" ]; then members=\"$members .cargo/registry\"; fi\n\
-                             if [ -d \"$HOME/.cargo/git\" ]; then members=\"$members .cargo/git\"; fi\n\
-                             pack_started=$SECONDS\n\
-                             if [ -n \"$members\" ] && tar --zstd -cf \"{out}\" -C \"$HOME\" $members; then\n  \
-                               echo '{PACKED}{slug}' >> \"$SUNLIT_E2E_ARTIFACTS/{CACHE_REPORT}\"\n  \
-                               echo \"cache: packed {label} in $((SECONDS - pack_started))s\"\n\
-                             else\n  \
-                               echo 'cache: could not pack {label}'\n\
-                             fi\n",
-                            slug = kind.slug(),
-                            label = kind.label(),
-                        );
-                    }
-                    cache::Kind::Target => {
-                        let _ = write!(
-                            script,
-                            "pack_started=$SECONDS\n\
-                             if tar --zstd -cf \"{out}\" -C \"$root\" {GUEST_TARGET_DIR}; then\n  \
-                               echo '{PACKED}{slug}' >> \"$SUNLIT_E2E_ARTIFACTS/{CACHE_REPORT}\"\n  \
-                               echo \"cache: packed {label} in $((SECONDS - pack_started))s\"\n\
-                             else\n  \
-                               echo 'cache: could not pack {label}'\n\
-                             fi\n",
-                            slug = kind.slug(),
-                            label = kind.label(),
-                        );
-                    }
-                }
-            }
-            let _ = writeln!(script, "ls -l \"$SUNLIT_E2E_ARTIFACTS\"");
-            script
+                 }} > \"$SUNLIT_E2E_ARTIFACTS/deps.txt\"\n\
+                 ls -l \"$SUNLIT_E2E_ARTIFACTS\"\n"
+            )
         }
         Target::Windows => {
             let root = crate::provider::GUEST_ROOT_WINDOWS;
             let exe = exe_name(target);
             let libclang = crate::commands::build_layer::LIBCLANG_DIR;
-            let mut script = format!(
+            format!(
                 "@echo off\r\n\
                  set ROOT={root}\r\n\
                  set CARGO_NET_RETRY=5\r\n\
@@ -575,73 +399,8 @@ pub fn build_job(target: Target, pinned: &Toolchain, cache_job: &CacheJob) -> St
                  set CARGO=%USERPROFILE%\\.cargo\\bin\\cargo.exe\r\n\
                  set RUSTC=%USERPROFILE%\\.cargo\\bin\\rustc.exe\r\n\
                  set RUSTUP=%USERPROFILE%\\.cargo\\bin\\rustup.exe\r\n\
-                 \"%RUSTUP%\" toolchain install {channel} --profile minimal || exit /b 1\r\n"
-            );
-            for kind in &cache_job.restore {
-                // No parenthesized block: `cmd.exe` mishandles those, and a
-                // label costs one line and is unambiguous.
-                let into = match kind {
-                    cache::Kind::Registry => "%USERPROFILE%",
-                    cache::Kind::Target => "%ROOT%",
-                };
-                let _ = write!(
-                    script,
-                    "echo cache: unpacking {label} at %TIME%\r\n\
-                     tar.exe -xf \"%ROOT%\\{archive}\" -C \"{into}\"\r\n\
-                     if not errorlevel 1 goto cache_in_{slug}\r\n\
-                     echo cache: {label} did not unpack; building cold\r\n",
-                    label = kind.label(),
-                    archive = kind.archive(),
-                    slug = kind.slug(),
-                );
-                for path in match kind {
-                    cache::Kind::Registry => {
-                        vec![
-                            r"%USERPROFILE%\.cargo\registry",
-                            r"%USERPROFILE%\.cargo\git",
-                        ]
-                    }
-                    cache::Kind::Target => vec!["%CARGO_TARGET_DIR%"],
-                } {
-                    let _ = write!(script, "rmdir /s /q \"{path}\"\r\n");
-                }
-                let _ = write!(
-                    script,
-                    ":cache_in_{slug}\r\n\
-                     echo cache: unpacking {label} ended at %TIME%\r\n",
-                    slug = kind.slug(),
-                    label = kind.label(),
-                );
-                if *kind == cache::Kind::Target {
-                    let fingerprints = format!(
-                        r"%CARGO_TARGET_DIR%\release\.fingerprint\{WORKSPACE_FINGERPRINTS}"
-                    );
-                    let cached_exe = format!(r"%CARGO_TARGET_DIR%\release\{exe}");
-                    // The one clause in the cache region that may end the
-                    // build. Everything else here is a convenience, and a
-                    // convenience that failed costs a slower build; this drop
-                    // is a correctness guarantee, and one that quietly did not
-                    // happen is worse than a build that stopped. What it looks
-                    // at is the directories rather than an errorlevel, because
-                    // the loop's is its last iteration's: a handle held on the
-                    // first of two would be masked by the second deleting
-                    // cleanly.
-                    let _ = write!(
-                        script,
-                        "echo cache: dropping this workspace out of the restored build directory\r\n\
-                         for /d %%d in (\"{fingerprints}\") do rmdir /s /q \"%%d\"\r\n\
-                         if exist \"{cached_exe}\" del /f /q \"{cached_exe}\"\r\n\
-                         set STALE=\r\n\
-                         for /d %%d in (\"{fingerprints}\") do set STALE=%%d\r\n\
-                         if exist \"{cached_exe}\" set STALE={cached_exe}\r\n\
-                         if defined STALE echo cache: the restored build directory would not \
-                         give up %STALE% & exit /b 1\r\n"
-                    );
-                }
-            }
-            let _ = write!(
-                script,
-                "if exist \"%ROOT%\\src\" rmdir /s /q \"%ROOT%\\src\"\r\n\
+                 \"%RUSTUP%\" toolchain install {channel} --profile minimal || exit /b 1\r\n\
+                 if exist \"%ROOT%\\src\" rmdir /s /q \"%ROOT%\\src\"\r\n\
                  tar.exe -xmf \"%ROOT%\\src.tar\" -C \"%ROOT%\" || exit /b 1\r\n\
                  cd /d \"%ROOT%\\src\" || exit /b 1\r\n\
                  \"%CARGO%\" +{channel} build --release --locked -p sunlit-earth || exit /b 1\r\n\
@@ -656,52 +415,10 @@ pub fn build_job(target: Target, pinned: &Toolchain, cache_job: &CacheJob) -> St
                  -find **\\Hostx64\\x64\\dumpbin.exe`) do set DUMPBIN=%%i\r\n\
                  if not defined DUMPBIN echo no dumpbin found & exit /b 1\r\n\
                  \"%DUMPBIN%\" /dependents \"%SUNLIT_E2E_ARTIFACTS%\\{exe}\" \
-                 > \"%SUNLIT_E2E_ARTIFACTS%\\deps.txt\" || exit /b 1\r\n"
-            );
-            if !cache_job.save.is_empty() {
-                let _ = write!(
-                    script,
-                    "if not exist \"%ROOT%\\{GUEST_CACHE_OUT}\" mkdir \"%ROOT%\\{GUEST_CACHE_OUT}\"\r\n"
-                );
-            }
-            for kind in &cache_job.save {
-                let out = format!("%ROOT%\\{GUEST_CACHE_OUT}\\{}", kind.archive());
-                let _ = write!(
-                    script,
-                    "echo cache: packing {label} at %TIME%\r\n",
-                    label = kind.label(),
-                );
-                // `&&` rather than a block, for the same reason as the label
-                // above: a pack that failed costs the cache and not the build,
-                // so nothing here may `exit /b`.
-                match kind {
-                    cache::Kind::Registry => {
-                        let _ = write!(
-                            script,
-                            "set MEMBERS=.cargo/registry\r\n\
-                             if exist \"%USERPROFILE%\\.cargo\\git\" set MEMBERS=%MEMBERS% .cargo/git\r\n\
-                             tar.exe --zstd -cf \"{out}\" -C \"%USERPROFILE%\" %MEMBERS% \
-                             && echo {PACKED}{slug}>> \"%SUNLIT_E2E_ARTIFACTS%\\{CACHE_REPORT}\"\r\n",
-                            slug = kind.slug(),
-                        );
-                    }
-                    cache::Kind::Target => {
-                        let _ = write!(
-                            script,
-                            "tar.exe --zstd -cf \"{out}\" -C \"%ROOT%\" {GUEST_TARGET_DIR} \
-                             && echo {PACKED}{slug}>> \"%SUNLIT_E2E_ARTIFACTS%\\{CACHE_REPORT}\"\r\n",
-                            slug = kind.slug(),
-                        );
-                    }
-                }
-                let _ = write!(
-                    script,
-                    "echo cache: packing {label} ended at %TIME%\r\n",
-                    label = kind.label(),
-                );
-            }
-            let _ = write!(script, "dir \"%SUNLIT_E2E_ARTIFACTS%\"\r\nexit /b 0\r\n");
-            script
+                 > \"%SUNLIT_E2E_ARTIFACTS%\\deps.txt\" || exit /b 1\r\n\
+                 dir \"%SUNLIT_E2E_ARTIFACTS%\"\r\n\
+                 exit /b 0\r\n"
+            )
         }
     }
 }
@@ -1044,12 +761,6 @@ pub struct BuildInfo {
     /// set that would read as a check that found nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linkage: Option<Linkage>,
-    /// What each half of the build cache did: restored and from when, or the
-    /// one-line reason it was not, and whether this run wrote a fresh one back.
-    /// Decision 27, which is what keeps decision 19's argument checkable after
-    /// the fact rather than a claim in a document.
-    #[serde(default)]
-    pub cache: Vec<cache::Report>,
     /// The release bundles this run wrote, empty where the host held Git LFS
     /// pointers rather than the texture assets. A list because macOS ships two
     /// archives of the same binary, each verified on its own.
@@ -1137,7 +848,7 @@ impl BuildInfo {
 }
 
 /// The version of the record's own layout.
-pub const BUILD_INFO_VERSION: u32 = 3;
+pub const BUILD_INFO_VERSION: u32 = 4;
 
 /// Where the artifacts land: `<target dir>/dist/<target>/`.
 ///
@@ -1237,19 +948,7 @@ fn one_target(
     );
     println!("  builder: {builder}, built {}", builder_info.built_utc);
 
-    let facts = cache_facts(pinned, builder, &builder_info, repo)?;
-    let product = build_in_builder(
-        runner,
-        store,
-        builder,
-        pinned,
-        &archive,
-        options,
-        kept,
-        &facts,
-        &git.commit,
-    )?;
-    let results = product.results;
+    let results = build_in_builder(runner, store, builder, pinned, &archive, options, kept)?;
 
     let exe = results.join("artifacts").join(exe_name(target));
     if !exe.is_file() {
@@ -1286,7 +985,6 @@ fn one_target(
         toolchain,
         builder: Builder::Vm(builder_info),
         linkage: Some(linkage),
-        cache: product.cache,
         bundles: Vec::new(),
         verified_in: None,
         xtask_version: env!("CARGO_PKG_VERSION").to_owned(),
@@ -1456,181 +1154,7 @@ fn builder_info(store: &Store, builder: Image) -> Result<BuilderInfo, String> {
     })
 }
 
-/// What this build is, for a cache sidecar to be compared against.
-fn cache_facts(
-    pinned: &Toolchain,
-    builder: Image,
-    info: &BuilderInfo,
-    repo: &Path,
-) -> Result<cache::Facts, String> {
-    let lockfile = repo.join("Cargo.lock");
-    let lockfile_hash = crate::store::hash::checksum_file(&lockfile)
-        .map_err(|e| format!("cannot read {}: {e}", lockfile.display()))?;
-    Ok(cache::Facts {
-        channel: pinned.channel.clone(),
-        image: builder.slug().to_owned(),
-        template_hash: info.template_hash.clone(),
-        image_built_utc: info.built_utc.clone(),
-        lockfile_hash,
-    })
-}
-
-/// Which halves of the cache this run may restore, and which it should save.
-///
-/// Decided before the guest boots, so the job script carries exactly the clauses
-/// this run needs. A refusal names the field that moved rather than saying
-/// nothing, because a cache that was silently not used and one that is not being
-/// written at all read the same from here.
-fn plan_cache(
-    store: &Store,
-    builder: Image,
-    facts: &cache::Facts,
-    enabled: bool,
-) -> (CacheJob, Vec<cache::Report>) {
-    let mut job = CacheJob::default();
-    let mut reports = Vec::new();
-    for kind in cache::Kind::ALL {
-        let mut report = cache::Report {
-            archive: kind.slug().to_owned(),
-            restored: false,
-            bytes: None,
-            written_utc: None,
-            reason: None,
-            saved: false,
-            copied_in_secs: None,
-            copied_out_secs: None,
-        };
-        if !enabled {
-            report.reason = Some("--no-cache was given".to_owned());
-            reports.push(report);
-            continue;
-        }
-        let sidecar = match cache::read_sidecar(&store.cache_sidecar(builder, kind)) {
-            Ok(sidecar) => sidecar,
-            Err(e) => {
-                report.reason = Some(e);
-                None
-            }
-        };
-        match &sidecar {
-            None => {
-                report
-                    .reason
-                    .get_or_insert_with(|| "there is none for this image yet".to_owned());
-            }
-            Some(sidecar) => {
-                if let Err(why) = cache::restorable(sidecar, facts) {
-                    report.reason = Some(why);
-                } else {
-                    let archive = store.cache_archive(builder, kind);
-                    match std::fs::metadata(&archive) {
-                        Ok(meta) if meta.is_file() => {
-                            job.restore.push(kind);
-                            report.restored = true;
-                            report.bytes = Some(meta.len());
-                            report.written_utc = Some(sidecar.written_utc.clone());
-                        }
-                        _ => {
-                            report.reason = Some(format!(
-                                "its sidecar is here and {} is not",
-                                archive.display()
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        // Decision 26: `--locked` means an unchanged lockfile is an unchanged
-        // registry, so an ordinary build has nothing new to send back for it.
-        //
-        // Only a sidecar this run actually restored can say that, which is what
-        // the filter is: one that was refused describes an archive no future
-        // build will read either, so skipping the save on its lockfile hash
-        // would leave the registry dead until `Cargo.lock` happened to move.
-        let worth = match kind {
-            cache::Kind::Registry => cache::registry_worth_saving(
-                sidecar.as_ref().filter(|_| report.restored),
-                &facts.lockfile_hash,
-            ),
-            cache::Kind::Target => true,
-        };
-        if worth {
-            job.save.push(kind);
-        }
-        reports.push(report);
-    }
-    (job, reports)
-}
-
-/// Pull one archive the guest packed, and write the sidecar that says what it
-/// was made from.
-///
-/// Temp-then-rename under a name carrying the process id, the discipline
-/// the core's `files::unfinished` already uses, so an interrupted pull cannot leave a
-/// truncated archive for the next build to read. The sidecar goes last and its
-/// old copy goes first, so an interruption anywhere leaves an archive with no
-/// sidecar, which the next run reads as no cache at all.
-fn pull_cache(
-    session: &vm::Session,
-    store: &Store,
-    builder: Image,
-    kind: cache::Kind,
-    facts: &cache::Facts,
-    commit: &str,
-) -> Result<Pulled, String> {
-    let final_path = store.cache_archive(builder, kind);
-    let temp = cache::temp_path(&final_path);
-    let started = Instant::now();
-    session.provider.copy_out(
-        &session.state,
-        &guest_cache_out(builder.target(), kind),
-        &temp,
-    )?;
-    let copied_out_secs = started.elapsed().as_secs();
-    let bytes = std::fs::metadata(&temp)
-        .map(|meta| meta.len())
-        .map_err(|e| format!("the guest packed {kind} and nothing came back: {e}"))?;
-    let sidecar_path = store.cache_sidecar(builder, kind);
-    let _ = std::fs::remove_file(&sidecar_path);
-    cache::commit(&temp, &final_path)?;
-    let now = util::now_unix();
-    cache::write_sidecar(
-        &sidecar_path,
-        &cache::Sidecar {
-            format_version: cache::FORMAT_VERSION,
-            archive: kind.archive(),
-            bytes,
-            channel: facts.channel.clone(),
-            image: facts.image.clone(),
-            template_hash: facts.template_hash.clone(),
-            image_built_utc: facts.image_built_utc.clone(),
-            lockfile_hash: facts.lockfile_hash.clone(),
-            commit: commit.to_owned(),
-            written_utc: util::format_unix_utc(now),
-            written_unix: now,
-        },
-    )?;
-    Ok(Pulled {
-        bytes,
-        copied_out_secs,
-    })
-}
-
-/// What one archive cost to bring back: its size, and how long it took to
-/// cross.
-struct Pulled {
-    bytes: u64,
-    copied_out_secs: u64,
-}
-
-/// What the builder guest produced.
-struct BuildProduct {
-    results: PathBuf,
-    cache: Vec<cache::Report>,
-}
-
 /// Boot the builder, run the build, bring the results back, and take it down.
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn build_in_builder(
     runner: &dyn Runner,
     store: &Store,
@@ -1639,11 +1163,8 @@ fn build_in_builder(
     archive: &Path,
     options: Options,
     kept: &mut Option<Image>,
-    facts: &cache::Facts,
-    commit: &str,
-) -> Result<BuildProduct, String> {
+) -> Result<PathBuf, String> {
     let target = builder.target();
-    let (mut plan, mut reports) = plan_cache(store, builder, facts, options.cache);
     let mut session = vm::boot(
         runner,
         store,
@@ -1655,7 +1176,7 @@ fn build_in_builder(
 
     // From here the guest exists, so nothing may return without saying what
     // happened to it.
-    let outcome = (|| -> Result<BuildProduct, String> {
+    let outcome = (|| -> Result<PathBuf, String> {
         let probe = session
             .provider
             .exec(&session.state, &toolchain_probe(target))?;
@@ -1671,37 +1192,6 @@ fn build_in_builder(
         // leaves it where `vm status` counts it and `vm down` removes it.
         let _ = std::fs::remove_file(archive);
 
-        // A copy that failed is a cold build rather than a failed one, so the
-        // job is generated from what actually reached the guest.
-        plan.restore.retain(|kind| {
-            let from = store.cache_archive(builder, *kind);
-            let started = Instant::now();
-            match session
-                .provider
-                .copy_in(&session.state, &from, &guest_cache_in(target, *kind))
-            {
-                Ok(()) => {
-                    if let Some(report) = reports.iter_mut().find(|r| r.archive == kind.slug()) {
-                        report.copied_in_secs = Some(started.elapsed().as_secs());
-                    }
-                    true
-                }
-                Err(e) => {
-                    println!("warning: {e}");
-                    if let Some(report) = reports.iter_mut().find(|r| r.archive == kind.slug()) {
-                        report.restored = false;
-                        report.bytes = None;
-                        report.written_utc = None;
-                        report.reason = Some("it could not be copied into the guest".to_owned());
-                    }
-                    false
-                }
-            }
-        });
-        for report in &reports {
-            println!("{}", report.line());
-        }
-
         println!("  building; cargo's own output follows");
         let scratch = store.job_scratch(builder);
         let mut tail = OutputTail::new();
@@ -1709,7 +1199,7 @@ fn build_in_builder(
             session.provider.as_ref(),
             &session.state,
             target,
-            &build_job(target, pinned, &plan),
+            &build_job(target, pinned),
             &scratch,
             BUILD_TIMEOUT,
             Some(&mut tail),
@@ -1721,9 +1211,6 @@ fn build_in_builder(
             &results,
         )?;
         if code != 0 {
-            // Decision 26: a failed build's tree is not saved, because a build
-            // that failed because of what was in its cache would otherwise make
-            // that failure stick.
             return Err(format!(
                 "the build exited {code} inside the guest; its output is above and \
                  {} has what it wrote",
@@ -1731,33 +1218,7 @@ fn build_in_builder(
             ));
         }
 
-        let packed = parse_packed(
-            &std::fs::read_to_string(results.join("artifacts").join(CACHE_REPORT))
-                .unwrap_or_default(),
-        );
-        for kind in packed {
-            match pull_cache(&session, store, builder, kind, facts, commit) {
-                Ok(pulled) => {
-                    println!(
-                        "  cache:   {kind}: saved {}, {} to come back",
-                        util::format_bytes(pulled.bytes),
-                        util::format_duration(Duration::from_secs(pulled.copied_out_secs))
-                    );
-                    if let Some(report) = reports.iter_mut().find(|r| r.archive == kind.slug()) {
-                        report.saved = true;
-                        report.copied_out_secs = Some(pulled.copied_out_secs);
-                    }
-                }
-                // The build is done and its binary is in the results: a cache
-                // that could not be brought back costs the next build's warmth
-                // and nothing else.
-                Err(e) => println!("warning: the {kind} cache was not saved: {e}"),
-            }
-        }
-        Ok(BuildProduct {
-            results,
-            cache: std::mem::take(&mut reports),
-        })
+        Ok(results)
     })();
 
     // The builder is torn down whichever way it went, unless this is the last
@@ -2110,1006 +1571,4 @@ pub fn runtime_requirements(target: Target) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn all_runs_both_targets_in_order() {
-        assert_eq!(Which::All.targets(), vec![Target::Windows, Target::Linux]);
-        assert_eq!(Which::Linux.targets(), vec![Target::Linux]);
-        assert_eq!(Which::Windows.targets(), vec![Target::Windows]);
-    }
-
-    fn options(which: Which, keep: bool, verify: bool) -> Options {
-        Options {
-            which,
-            keep,
-            verify,
-            cache: true,
-            allow_expired: false,
-            allow_dirty: false,
-        }
-    }
-
-    fn boot(target: Target, builder: bool) -> Boot {
-        Boot {
-            target,
-            builder,
-            failed: false,
-        }
-    }
-
-    /// Decision 13's `--keep` keeps the last guest the run booted, singular,
-    /// and decision 16 is why it cannot be more: the next boot is refused while
-    /// another guest is registered, so a first target that kept its builder
-    /// would refuse the second target's build rather than leave two guests
-    /// behind.
-    #[test]
-    fn a_run_keeps_the_last_guest_it_booted_and_nothing_before_it() {
-        // The four boots of `dist --keep`, in the order the run makes them.
-        let all = options(Which::All, true, true);
-        assert!(!keeps_guest(all, boot(Target::Windows, true)));
-        assert!(!keeps_guest(all, boot(Target::Windows, false)));
-        assert!(!keeps_guest(all, boot(Target::Linux, true)));
-        assert!(keeps_guest(all, boot(Target::Linux, false)));
-
-        // With no verification boot the builder is the last guest of a target,
-        // and still only of the run's last target.
-        let bare = options(Which::All, true, false);
-        assert!(!keeps_guest(bare, boot(Target::Windows, true)));
-        assert!(keeps_guest(bare, boot(Target::Linux, true)));
-
-        // A build that failed booted nothing after itself, which makes its
-        // builder the last guest of that target and of nothing else.
-        let failed = |target, builder| Boot {
-            target,
-            builder,
-            failed: true,
-        };
-        assert!(!keeps_guest(all, failed(Target::Windows, true)));
-        assert!(keeps_guest(all, failed(Target::Linux, true)));
-
-        // A run of one target: its only target is its last one.
-        let one = options(Which::Windows, true, true);
-        assert!(!keeps_guest(one, boot(Target::Windows, true)));
-        assert!(keeps_guest(one, boot(Target::Windows, false)));
-
-        // Without the flag every guest goes, whichever boot it came from.
-        for which in [Which::All, Which::Windows, Which::Linux] {
-            for target in Target::ALL {
-                for builder in [true, false] {
-                    let without = options(which, false, true);
-                    assert!(!keeps_guest(without, boot(target, builder)));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_summary_names_the_one_guest_that_was_kept() {
-        let text = kept_summary(Image::Linux);
-        assert!(text.contains(&Image::Linux.vm_name()), "{text}");
-        assert!(text.contains("vm down linux"), "{text}");
-        assert!(text.contains("--keep"), "{text}");
-    }
-
-    /// `vm status` counts the files in a run directory and `vm down` deletes
-    /// them, and neither looks a level deeper: an archive in a subdirectory of
-    /// one is eight megabytes that nothing accounts for and nothing removes.
-    #[test]
-    fn the_source_archive_sits_where_the_inventory_and_the_teardown_look() {
-        let store = Store::new("/srv/vm");
-        for target in Target::ALL {
-            let builder = Image::builder(target);
-            let archive = archive_path(&store, builder);
-            assert_eq!(archive.parent(), Some(store.run_dir(builder).as_path()));
-            assert_eq!(
-                archive.file_name().and_then(|n| n.to_str()),
-                Some("src.tar")
-            );
-        }
-    }
-
-    /// Untracked files are not dirt: the archive is of `HEAD`, so a file git has
-    /// never seen cannot reach the guest, and refusing over one would make the
-    /// command unusable in any working checkout.
-    #[test]
-    fn only_tracked_changes_make_a_tree_dirty() {
-        assert!(!parse_dirty(""));
-        assert!(!parse_dirty("\n  \n"));
-        assert!(parse_dirty(" M crates/xtask/src/main.rs\n"));
-        assert!(parse_dirty("A  new.rs\n"));
-    }
-
-    #[test]
-    fn the_refusal_says_what_would_be_built_and_how_to_proceed() {
-        let text = dirty_refusal();
-        assert!(text.contains("HEAD"), "{text}");
-        assert!(text.contains("--allow-dirty"), "{text}");
-    }
-
-    /// The archive is the whole of what reaches the guest, so what is in it and
-    /// what is not are both load-bearing: `textures/` is Git LFS and the build
-    /// does not read it, and the prefix is what keeps the extraction to one
-    /// directory.
-    #[test]
-    fn the_archive_is_head_without_the_textures_and_under_one_prefix() {
-        let args = archive_args(Path::new("/srv/vm/run/linux-builder/dist/src.tar"));
-        assert_eq!(args[0], "archive");
-        assert!(args.iter().any(|a| a == "--format=tar"), "{args:?}");
-        assert!(args.iter().any(|a| a == "--prefix=src/"), "{args:?}");
-        assert!(args.iter().any(|a| a == "HEAD"), "{args:?}");
-        assert!(args.iter().any(|a| a == ":!textures"), "{args:?}");
-        assert!(args.iter().any(|a| a.starts_with("--output=")), "{args:?}");
-    }
-
-    #[test]
-    fn the_toolchain_probe_is_quiet_when_there_is_no_toolchain() {
-        for target in Target::ALL {
-            let probe = toolchain_probe(target);
-            assert!(probe.contains(TOOLCHAIN_MARKER), "{probe}");
-            assert!(probe.contains("cargo"), "{probe}");
-        }
-        assert!(toolchain_probe(Target::Linux).ends_with("|| true"));
-        assert!(toolchain_probe(Target::Windows).starts_with("if exist "));
-        assert!(
-            missing_toolchain(Image::WindowsBuilder).contains("vm build-image windows-builder")
-        );
-    }
-
-    /// Nothing in a job may depend on the working directory or on `PATH`: it
-    /// runs from a scheduled task on Windows and a detached session on Linux,
-    /// and neither inherits a shell anybody configured.
-    #[test]
-    fn the_build_job_names_every_tool_by_absolute_path() {
-        let pinned =
-            crate::guest::toolchain::parse("[toolchain]\nchannel = \"1.100.0\"\n").expect("parses");
-
-        let linux = build_job(Target::Linux, &pinned, &CacheJob::default());
-        assert!(linux.contains("$HOME/.cargo/bin/cargo"), "{linux}");
-        assert!(linux.contains("toolchain install 1.100.0"), "{linux}");
-        assert!(
-            linux.contains("build --release --locked -p sunlit-earth"),
-            "{linux}"
-        );
-        assert!(linux.contains("CARGO_NET_RETRY"), "{linux}");
-        assert!(linux.contains("readelf -d"), "{linux}");
-        assert!(linux.contains("objdump -T"), "{linux}");
-        assert!(linux.contains("$SUNLIT_E2E_ARTIFACTS/deps.txt"), "{linux}");
-        assert!(!linux.contains("\r\n"), "a shell script with CRLF in it");
-
-        let windows = build_job(Target::Windows, &pinned, &CacheJob::default());
-        assert!(
-            windows.contains(r"%USERPROFILE%\.cargo\bin\cargo.exe"),
-            "{windows}"
-        );
-        assert!(windows.contains("toolchain install 1.100.0"), "{windows}");
-        assert!(
-            windows.contains(&format!(
-                "set LIBCLANG_PATH={}",
-                crate::commands::build_layer::LIBCLANG_DIR
-            )),
-            "{windows}"
-        );
-        assert!(windows.contains("dumpbin"), "{windows}");
-        assert!(windows.contains("vswhere.exe"), "{windows}");
-        // cmd.exe wants CRLF, and every line has to be able to fail the job.
-        assert!(windows.contains("\r\n"), "{windows}");
-        assert!(windows.contains("|| exit /b 1"), "{windows}");
-        // In a batch file the loop variable is doubled, and doubled exactly: a
-        // single % is read as an argument reference, and cmd refuses %%%i and
-        // %%%%i outright with "cannot be processed syntactically". `contains`
-        // alone cannot tell the three apart.
-        assert!(windows.contains("%%i"), "{windows}");
-        assert!(!windows.contains("%%%"), "{windows}");
-    }
-
-    /// Decision 23, which is the cache's whole correctness argument. `git
-    /// archive` stamps its entries with the commit's own time, so a source tree
-    /// extracted over a newer cache without `-m` would present cargo with
-    /// sources older than the artifacts and produce a binary of the previous
-    /// commit under this commit's record. The cached trees keep the times they
-    /// were archived with, because their value is that nothing in them looks
-    /// newer than what was built from it.
-    #[test]
-    fn the_source_is_stamped_at_extraction_and_the_cache_is_not() {
-        let pinned = pin();
-        let warm = CacheJob {
-            restore: cache::Kind::ALL.to_vec(),
-            save: Vec::new(),
-        };
-        for target in Target::ALL {
-            let job = build_job(target, &pinned, &warm);
-            assert!(job.contains("-xmf"), "{target}: {job}");
-            assert_eq!(job.matches("-xmf").count(), 1, "{target}: {job}");
-            assert!(job.contains("src.tar"), "{target}: {job}");
-            // Both cache archives are extracted, and neither with -m.
-            for kind in cache::Kind::ALL {
-                let line = job
-                    .lines()
-                    .find(|line| line.contains(&kind.archive()) && line.contains("-xf"))
-                    .unwrap_or_else(|| panic!("{target}: no restore of {kind} in {job}"));
-                assert!(!line.contains("-xmf"), "{target}: {line}");
-            }
-        }
-    }
-
-    fn pin() -> Toolchain {
-        crate::guest::toolchain::parse("[toolchain]\nchannel = \"1.100.0\"\n").expect("parses")
-    }
-
-    /// Step 5 asked for the pack and unpack times, and the risk they settle is
-    /// that moving a gigabyte costs more than the compiling it saves. A
-    /// whole-build total cannot be taken apart afterwards, so each step says
-    /// what it cost as it happens: a duration on Linux, where bash has a free
-    /// counter, and a reading of the clock on either side of the step on
-    /// Windows, where computing the difference would cost a process spawn or a
-    /// bet on the locale's time format.
-    #[test]
-    fn every_cache_step_says_what_it_cost() {
-        let pinned = pin();
-        let both = CacheJob {
-            restore: cache::Kind::ALL.to_vec(),
-            save: cache::Kind::ALL.to_vec(),
-        };
-
-        let linux = build_job(Target::Linux, &pinned, &both);
-        assert_eq!(
-            linux.matches("$((SECONDS - unpack_started))s").count(),
-            cache::Kind::ALL.len(),
-            "{linux}"
-        );
-        assert_eq!(
-            linux.matches("$((SECONDS - pack_started))s").count(),
-            cache::Kind::ALL.len(),
-            "{linux}"
-        );
-
-        // Two readings per step, one on either side of it.
-        let windows = build_job(Target::Windows, &pinned, &both);
-        assert_eq!(
-            windows.matches("%TIME%").count(),
-            cache::Kind::ALL.len() * 4,
-            "{windows}"
-        );
-
-        for target in Target::ALL {
-            let cold = build_job(target, &pinned, &CacheJob::default());
-            assert!(!cold.contains("SECONDS"), "{target}: {cold}");
-            assert!(!cold.contains("%TIME%"), "{target}: {cold}");
-        }
-    }
-
-    /// The second line of defence under decision 23, which is the one thing
-    /// this design must never get wrong: a binary of the previous commit under
-    /// this commit's record. `-m` makes the extracted source newer than the
-    /// restored artifacts, and that is an argument about the guest's clock. So
-    /// a restored build directory also gives up this workspace's fingerprints,
-    /// which makes cargo rebuild those crates whatever the times say, and the
-    /// binary that would otherwise be copied out unchanged.
-    #[test]
-    fn a_restored_build_directory_gives_up_this_workspace() {
-        let pinned = pin();
-        for target in Target::ALL {
-            let warm = build_job(
-                target,
-                &pinned,
-                &CacheJob {
-                    restore: cache::Kind::ALL.to_vec(),
-                    save: Vec::new(),
-                },
-            );
-            let drop_at = warm
-                .find(WORKSPACE_FINGERPRINTS)
-                .unwrap_or_else(|| panic!("{target}: nothing drops the fingerprints: {warm}"));
-            let unpack = warm
-                .find(&cache::Kind::Target.archive())
-                .expect("the target archive is unpacked");
-            let build = warm
-                .find("build --release")
-                .expect("the build is in the job");
-            assert!(drop_at > unpack, "{target}: {warm}");
-            assert!(drop_at < build, "{target}: {warm}");
-            // The exe the cache holds goes with them, so a link that did not
-            // happen cannot be copied out as this commit's.
-            let cached_exe = warm
-                .lines()
-                .filter(|line| line.contains(exe_name(target)))
-                .any(|line| line.contains("rm -rf") || line.contains("del /f /q"));
-            assert!(cached_exe, "{target}: {warm}");
-
-            // And none of it is in a job that restored nothing to drop.
-            let cold = build_job(target, &pinned, &CacheJob::default());
-            assert!(!cold.contains(WORKSPACE_FINGERPRINTS), "{target}: {cold}");
-            let registry_only = build_job(
-                target,
-                &pinned,
-                &CacheJob {
-                    restore: vec![cache::Kind::Registry],
-                    save: Vec::new(),
-                },
-            );
-            assert!(
-                !registry_only.contains(WORKSPACE_FINGERPRINTS),
-                "{target}: {registry_only}"
-            );
-        }
-    }
-
-    /// And the drop is loud on both targets, which is the difference between a
-    /// guarantee and a convenience: a fingerprint a handle was still held on is
-    /// a unit cargo may call fresh, and the whole of decision 23 rests on it
-    /// not being there. Linux gets that from `set -e`. The Windows job cannot,
-    /// because its `rmdir` runs in a loop whose errorlevel is its last
-    /// iteration's, so it looks at the directories again and refuses the build
-    /// while one of them is there.
-    #[test]
-    fn a_drop_that_did_not_happen_ends_the_build() {
-        let pinned = pin();
-        let warm = |target| {
-            build_job(
-                target,
-                &pinned,
-                &CacheJob {
-                    restore: cache::Kind::ALL.to_vec(),
-                    save: Vec::new(),
-                },
-            )
-        };
-
-        let linux = warm(Target::Linux);
-        assert!(linux.contains("set -euo pipefail"), "{linux}");
-        let dropped = linux
-            .lines()
-            .find(|line| line.contains(WORKSPACE_FINGERPRINTS))
-            .expect("the fingerprints are dropped");
-        assert!(dropped.trim_start().starts_with("rm -rf"), "{dropped}");
-        assert!(!dropped.contains("||"), "{dropped}");
-
-        let windows = warm(Target::Windows);
-        let build = windows
-            .find("build --release")
-            .expect("the build is in the job");
-        let head = &windows[..build];
-        let drop_at = head
-            .find(r"do rmdir /s /q")
-            .expect("the fingerprints are dropped");
-        let looked_again = head[drop_at..]
-            .find(WORKSPACE_FINGERPRINTS)
-            .expect("nothing looks at the directories again");
-        let refused = head[drop_at..]
-            .find("exit /b 1")
-            .expect("a drop that did not happen goes unnoticed");
-        assert!(looked_again < refused, "{windows}");
-        assert!(
-            head[drop_at..][..refused].contains(exe_name(Target::Windows)),
-            "{windows}"
-        );
-    }
-
-    /// The job carries exactly the clauses this run needs, because the host
-    /// decides before the guest boots. A cold build's script mentions the cache
-    /// nowhere at all, which is what makes `--no-cache` the original goal 4
-    /// rather than a flag that skips a step.
-    #[test]
-    fn the_build_job_carries_only_the_cache_clauses_this_run_needs() {
-        let pinned = pin();
-        for target in Target::ALL {
-            let cold = build_job(target, &pinned, &CacheJob::default());
-            assert!(!cold.contains(".tar.zst"), "{target}: {cold}");
-            assert!(!cold.contains(GUEST_CACHE_OUT), "{target}: {cold}");
-            assert!(!cold.contains(CACHE_REPORT), "{target}: {cold}");
-            // The build directory moves out of the source tree whether or not
-            // there is a cache: decision 25 is about where the archive's one
-            // fixed path is, not about whether one is being made.
-            assert!(cold.contains(GUEST_TARGET_DIR), "{target}: {cold}");
-            assert!(!cold.contains("src/target/release"), "{target}: {cold}");
-            assert!(!cold.contains(r"src\target\release"), "{target}: {cold}");
-
-            let restore_only = build_job(
-                target,
-                &pinned,
-                &CacheJob {
-                    restore: vec![cache::Kind::Target],
-                    save: Vec::new(),
-                },
-            );
-            assert!(
-                restore_only.contains(&cache::Kind::Target.archive()),
-                "{target}: {restore_only}"
-            );
-            assert!(
-                !restore_only.contains(&cache::Kind::Registry.archive()),
-                "{target}: {restore_only}"
-            );
-            assert!(
-                !restore_only.contains(CACHE_REPORT),
-                "{target}: {restore_only}"
-            );
-
-            let save_only = build_job(
-                target,
-                &pinned,
-                &CacheJob {
-                    restore: Vec::new(),
-                    save: vec![cache::Kind::Registry],
-                },
-            );
-            assert!(save_only.contains(CACHE_REPORT), "{target}: {save_only}");
-            assert!(save_only.contains("--zstd -cf"), "{target}: {save_only}");
-            // A pack that failed costs the cache and not the build, so no line
-            // that packs may end the job.
-            let packing: Vec<&str> = save_only
-                .lines()
-                .filter(|line| line.contains("--zstd -cf"))
-                .collect();
-            assert_eq!(packing.len(), 1, "{target}: {save_only}");
-            assert!(!packing[0].contains("exit"), "{target}: {}", packing[0]);
-        }
-
-        // A batch file doubles its loop variable, and doubles it exactly.
-        let windows = build_job(
-            Target::Windows,
-            &pinned,
-            &CacheJob {
-                restore: cache::Kind::ALL.to_vec(),
-                save: cache::Kind::ALL.to_vec(),
-            },
-        );
-        assert!(windows.contains("%%i"), "{windows}");
-        assert!(!windows.contains("%%%"), "{windows}");
-        // And `cmd.exe` mishandles parenthesized blocks with the wrong line
-        // endings, so the restore clauses use labels instead of blocks.
-        assert!(!windows.contains(") else ("), "{windows}");
-        for kind in cache::Kind::ALL {
-            assert!(
-                windows.contains(&format!(":cache_in_{}", kind.slug())),
-                "{windows}"
-            );
-        }
-    }
-
-    /// What the host pulls is what the guest says it packed, not what the host
-    /// asked for: a pack can fail on disk space after the build has already
-    /// succeeded, and that must cost the cache rather than the build.
-    #[test]
-    fn the_host_pulls_what_the_guest_says_it_packed() {
-        assert_eq!(parse_packed(""), Vec::new());
-        assert_eq!(parse_packed("packed target\n"), vec![cache::Kind::Target]);
-        assert_eq!(
-            parse_packed("packed registry\npacked target\n"),
-            vec![cache::Kind::Registry, cache::Kind::Target]
-        );
-        // The job's own chatter is not a claim that anything was packed.
-        assert_eq!(
-            parse_packed("cache: could not pack the build directory\npacked registry\n"),
-            vec![cache::Kind::Registry]
-        );
-        assert_eq!(parse_packed("packed everything\n"), Vec::new());
-    }
-
-    /// An archive on its way in and one on its way out cannot be confused for
-    /// each other, because the guest reads one and writes the other.
-    #[test]
-    fn a_restored_archive_and_a_packed_one_sit_in_different_places() {
-        for target in Target::ALL {
-            for kind in cache::Kind::ALL {
-                let inbound = guest_cache_in(target, kind);
-                let outbound = guest_cache_out(target, kind);
-                assert_ne!(inbound, outbound, "{target} {kind}");
-                assert!(outbound.contains(GUEST_CACHE_OUT), "{outbound}");
-                assert!(!inbound.contains(GUEST_CACHE_OUT), "{inbound}");
-                assert!(inbound.ends_with(&kind.archive()), "{inbound}");
-                assert!(outbound.ends_with(&kind.archive()), "{outbound}");
-            }
-        }
-    }
-
-    /// Decisions 24 and 26 as the run applies them, over a store on disk: what
-    /// is restored, what is refused and why, and what is worth sending back.
-    #[test]
-    fn the_plan_restores_what_matches_and_names_what_moved() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_dist_plan_cache");
-        let _ = std::fs::remove_dir_all(&dir);
-        let store = Store::new(&dir);
-        let builder = Image::LinuxBuilder;
-        let facts = cache::Facts {
-            channel: "1.100.0".to_owned(),
-            image: builder.slug().to_owned(),
-            template_hash: "crc32:1a2b3c4d".to_owned(),
-            image_built_utc: "2026-08-28T09:00:00Z".to_owned(),
-            lockfile_hash: "crc32:deadbeef".to_owned(),
-        };
-
-        // Nothing on disk: both halves cold, both worth saving, and the reason
-        // says so rather than saying nothing.
-        let (job, reports) = plan_cache(&store, builder, &facts, true);
-        assert!(job.restore.is_empty(), "{job:?}");
-        assert_eq!(job.save, cache::Kind::ALL.to_vec());
-        for report in &reports {
-            assert!(!report.restored);
-            assert!(report.reason.as_ref().is_some_and(|r| r.contains("none")));
-        }
-
-        // Both halves present and matching: both restored, and the registry is
-        // not repacked because the lockfile did not move.
-        for kind in cache::Kind::ALL {
-            std::fs::create_dir_all(store.cache_dir(builder)).expect("mkdir");
-            std::fs::write(store.cache_archive(builder, kind), b"archive").expect("write");
-            cache::write_sidecar(
-                &store.cache_sidecar(builder, kind),
-                &cache::Sidecar {
-                    format_version: cache::FORMAT_VERSION,
-                    archive: kind.archive(),
-                    bytes: 7,
-                    channel: facts.channel.clone(),
-                    image: facts.image.clone(),
-                    template_hash: facts.template_hash.clone(),
-                    image_built_utc: facts.image_built_utc.clone(),
-                    lockfile_hash: facts.lockfile_hash.clone(),
-                    commit: "abc".to_owned(),
-                    written_utc: "2026-08-29T09:00:00Z".to_owned(),
-                    written_unix: 1,
-                },
-            )
-            .expect("sidecar");
-        }
-        let (job, reports) = plan_cache(&store, builder, &facts, true);
-        assert_eq!(job.restore, cache::Kind::ALL.to_vec());
-        assert_eq!(job.save, vec![cache::Kind::Target]);
-        assert!(reports.iter().all(|r| r.restored), "{reports:?}");
-        assert!(
-            reports
-                .iter()
-                .all(|r| r.written_utc.as_deref() == Some("2026-08-29T09:00:00Z")),
-            "{reports:?}"
-        );
-
-        // A lockfile that moved is not a refusal, it is a reason to repack.
-        let mut moved_lock = facts.clone();
-        moved_lock.lockfile_hash = "crc32:00000000".to_owned();
-        let (job, _) = plan_cache(&store, builder, &moved_lock, true);
-        assert_eq!(job.restore, cache::Kind::ALL.to_vec());
-        assert_eq!(job.save, cache::Kind::ALL.to_vec());
-
-        // A channel that moved is, and the line names it. Both halves are then
-        // worth packing, the registry included: its recorded lockfile hash
-        // still matches, but the archive that hash describes is one this build
-        // refused and every later build will refuse too, so reading it as "the
-        // host already has this" would leave the registry cold for good.
-        let mut moved_channel = facts.clone();
-        moved_channel.channel = "1.101.0".to_owned();
-        let (job, reports) = plan_cache(&store, builder, &moved_channel, true);
-        assert!(job.restore.is_empty(), "{job:?}");
-        assert_eq!(job.save, cache::Kind::ALL.to_vec());
-        for report in &reports {
-            assert!(
-                report
-                    .reason
-                    .as_ref()
-                    .is_some_and(|r| r.contains("1.101.0")),
-                "{report:?}"
-            );
-        }
-
-        // A sidecar with no archive beside it is a cache that is not there.
-        std::fs::remove_file(store.cache_archive(builder, cache::Kind::Target)).expect("rm");
-        let (job, reports) = plan_cache(&store, builder, &facts, true);
-        assert_eq!(job.restore, vec![cache::Kind::Registry]);
-        let target = reports
-            .iter()
-            .find(|r| r.archive == cache::Kind::Target.slug())
-            .expect("a target report");
-        assert!(
-            target.reason.as_ref().is_some_and(|r| r.contains("is not")),
-            "{target:?}"
-        );
-
-        // `--no-cache` restores nothing and saves nothing, and the record says
-        // which of the two reasons it was.
-        let (job, reports) = plan_cache(&store, builder, &facts, false);
-        assert_eq!(job, CacheJob::default());
-        for report in &reports {
-            assert_eq!(report.reason.as_deref(), Some("--no-cache was given"));
-            assert!(!report.restored && !report.saved);
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A sidecar nothing can read is a cache nothing can use, and the one thing
-    /// that must not follow is that nothing replaces it.
-    ///
-    /// The archive beside it is never restored again, so a run that also
-    /// declined to pack a fresh one would leave the store holding a file every
-    /// future build reads the sidecar of and refuses.
-    #[test]
-    fn a_sidecar_that_cannot_be_read_is_a_reason_to_pack_and_not_a_reason_to_stop() {
-        let dir = std::env::temp_dir().join("sunlit_xtask_dist_unreadable_sidecar");
-        let _ = std::fs::remove_dir_all(&dir);
-        let store = Store::new(&dir);
-        let builder = Image::LinuxBuilder;
-        let facts = cache::Facts {
-            channel: "1.100.0".to_owned(),
-            image: builder.slug().to_owned(),
-            template_hash: "crc32:1a2b3c4d".to_owned(),
-            image_built_utc: "2026-08-28T09:00:00Z".to_owned(),
-            lockfile_hash: "crc32:deadbeef".to_owned(),
-        };
-        std::fs::create_dir_all(store.cache_dir(builder)).expect("mkdir");
-        for kind in cache::Kind::ALL {
-            std::fs::write(store.cache_archive(builder, kind), b"archive").expect("write");
-            std::fs::write(store.cache_sidecar(builder, kind), b"{ not json").expect("sidecar");
-        }
-
-        let (job, reports) = plan_cache(&store, builder, &facts, true);
-        assert!(job.restore.is_empty(), "{job:?}");
-        assert_eq!(job.save, cache::Kind::ALL.to_vec());
-        for report in &reports {
-            assert!(!report.restored, "{report:?}");
-            assert!(
-                report
-                    .reason
-                    .as_ref()
-                    .is_some_and(|r| r.contains("malformed")),
-                "{report:?}"
-            );
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// Decision 32. A render that never found the textures still produces a
-    /// 640x360 PNG, so the verification renders the same scene twice: once
-    /// against a directory the job creates and leaves empty, which is the grid
-    /// by construction, and once with the variable unset, which is the lookup a
-    /// user's machine does.
-    #[test]
-    fn the_bundles_verification_renders_the_grid_and_the_bundle_and_nothing_between() {
-        for target in Target::ALL {
-            let bundle = Verification::Bundle {
-                exe: "/b/sunlit-earth",
-                empty: "/e",
-            };
-            let job = verify_job(target, &bundle);
-            assert_eq!(job.matches("render --output").count(), 2, "{target}: {job}");
-            assert!(job.contains(GRID_FILE), "{target}: {job}");
-            assert!(job.contains(SMOKE_FILE), "{target}: {job}");
-            assert!(job.contains("--width 640"), "{target}: {job}");
-            assert!(job.contains("--height 360"), "{target}: {job}");
-            // The empty directory is made by the job rather than assumed, and
-            // made empty rather than found empty.
-            assert!(job.contains("mkdir"), "{target}: {job}");
-
-            // The second render must see no `SUNLIT_EARTH_TEXTURES` at all, or
-            // it would be testing the variable rather than the bundle. The
-            // grid render is the last place the name may appear.
-            let last_set = job
-                .rfind("SUNLIT_EARTH_TEXTURES")
-                .expect("the grid render sets it");
-            let last_render = job.rfind("render --output").expect("two renders");
-            assert!(last_set < last_render, "{target}: {job}");
-
-            // And nothing runs from inside the bundle, because a
-            // working-directory-relative `textures` would answer before the
-            // walk-up the bundle's layout depends on.
-            let root = match target {
-                Target::Windows => crate::provider::GUEST_ROOT_WINDOWS,
-                Target::Linux => crate::provider::GUEST_ROOT_LINUX,
-            };
-            assert!(
-                job.contains(&format!("cd {root}")) || job.contains(&format!("cd /d \"{root}\"")),
-                "{target}: {job}"
-            );
-        }
-
-        // The fallback is the plan's own verification: one render, and no
-        // textures directory to name, because there are none to find.
-        for target in Target::ALL {
-            let loose = verify_job(
-                target,
-                &Verification::Loose {
-                    exe: "/b/sunlit-earth",
-                },
-            );
-            assert_eq!(
-                loose.matches("render --output").count(),
-                1,
-                "{target}: {loose}"
-            );
-            assert!(
-                !loose.contains("SUNLIT_EARTH_TEXTURES"),
-                "{target}: {loose}"
-            );
-            assert!(!loose.contains(GRID_FILE), "{target}: {loose}");
-        }
-    }
-
-    /// A grid and a globe are far apart; two renders of the same globe seconds
-    /// apart are not. Both directions, because a floor nothing can fail is not
-    /// a check.
-    #[test]
-    fn the_two_renders_are_told_apart_by_how_far_they_are_from_each_other() {
-        let flat = |value: u8| {
-            let mut png = Vec::new();
-            let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([value, value, value, 255]));
-            image::DynamicImage::ImageRgba8(img)
-                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                .expect("encodes");
-            png
-        };
-        // The alpha channel is equal in both, so a difference of `d` over three
-        // channels of four is three quarters of `d`.
-        let far = render_difference(&flat(0), &flat(200)).expect("both decode");
-        assert!(far > TEXTURE_LOOKUP_FLOOR, "{far}");
-        let near = render_difference(&flat(120), &flat(121)).expect("both decode");
-        assert!(near < TEXTURE_LOOKUP_FLOOR, "{near}");
-        assert!(render_difference(&flat(9), &flat(9)).expect("identical") < 1e-9);
-
-        // Two renders of different sizes are not two renders of one scene.
-        let mut wide = Vec::new();
-        image::DynamicImage::ImageRgba8(image::RgbaImage::new(9, 8))
-            .write_to(
-                &mut std::io::Cursor::new(&mut wide),
-                image::ImageFormat::Png,
-            )
-            .expect("encodes");
-        assert!(render_difference(&flat(0), &wide).is_err());
-        assert!(render_difference(b"not a png", &flat(0)).is_err());
-
-        let refusal = grid_refusal(0.3, Path::new("/t/results"));
-        assert!(refusal.contains("0.30"), "{refusal}");
-        assert!(
-            refusal.contains("/t/results") || refusal.contains(r"\t\results"),
-            "{refusal}"
-        );
-        assert!(refusal.contains("resolve_textures_dir"), "{refusal}");
-    }
-
-    /// A `render` that failed after opening its output leaves a file behind, so
-    /// the check is on the header rather than on the size.
-    #[test]
-    fn a_png_is_measured_from_its_header_and_anything_else_is_refused() {
-        let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-        png.extend_from_slice(&13u32.to_be_bytes());
-        png.extend_from_slice(b"IHDR");
-        png.extend_from_slice(&640u32.to_be_bytes());
-        png.extend_from_slice(&360u32.to_be_bytes());
-        assert_eq!(png_size(&png), Some((640, 360)));
-
-        assert_eq!(png_size(&[]), None);
-        assert_eq!(png_size(b"not a png at all, but long enough to read"), None);
-        let mut truncated = png.clone();
-        truncated.truncate(20);
-        assert_eq!(png_size(&truncated), None);
-        // A file whose signature is right and whose first chunk is not IHDR is
-        // not something to read a size out of.
-        let mut wrong_chunk = png.clone();
-        wrong_chunk[12..16].copy_from_slice(b"IDAT");
-        assert_eq!(png_size(&wrong_chunk), None);
-    }
-
-    const READELF: &str = "Dynamic section at offset 0x2d1000 contains 27 entries:\n\
-         \x20 Tag        Type                         Name/Value\n\
-         \x20 0x0000000000000001 (NEEDED)             Shared library: [libfontconfig.so.1]\n\
-         \x20 0x0000000000000001 (NEEDED)             Shared library: [libgcc_s.so.1]\n\
-         \x20 0x0000000000000001 (NEEDED)             Shared library: [libm.so.6]\n\
-         \x20 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6]\n\
-         \x20 0x000000000000000c (INIT)               0x1e000\n";
-
-    const OBJDUMP: &str = "DYNAMIC SYMBOL TABLE:\n\
-         0000000000000000      DF *UND*  0000000000000000  GLIBC_2.2.5 memcpy\n\
-         0000000000000000      DF *UND*  0000000000000000  GLIBC_2.34  pthread_create\n\
-         0000000000000000      DF *UND*  0000000000000000  GLIBC_2.35  __libc_start_main\n\
-         0000000000000000      DF *UND*  0000000000000000  GCC_3.0     _Unwind_Resume\n";
-
-    #[test]
-    fn the_linux_linkage_is_read_out_of_the_builders_own_report() {
-        let deps = format!("== readelf -d\n{READELF}== objdump -T\n{OBJDUMP}");
-        let linkage = check_linkage(Target::Linux, &deps).expect("the expected linkage");
-        assert_eq!(linkage.glibc_floor.as_deref(), Some("2.35"));
-        assert_eq!(linkage.needed.len(), 4);
-        for expected in EXPECTED_NEEDED {
-            assert!(linkage.needed.iter().any(|n| n == expected), "{expected}");
-        }
-        assert_eq!(linkage.crt_static, None);
-    }
-
-    #[test]
-    fn a_glibc_floor_above_the_builders_is_refused() {
-        let deps = format!("{READELF}DYNAMIC SYMBOL TABLE:\n  GLIBC_2.38 statx\n  GLIBC_2.35 x\n");
-        let err = check_linkage(Target::Linux, &deps).unwrap_err();
-        assert!(err.contains("glibc 2.38"), "{err}");
-        assert!(err.contains("2.35 floor"), "{err}");
-    }
-
-    #[test]
-    fn a_library_the_port_does_not_use_is_refused_by_name() {
-        let deps = format!(
-            "{READELF}   0x0000000000000001 (NEEDED)  Shared library: [libX11.so.6]\n\
-             DYNAMIC SYMBOL TABLE:\n  GLIBC_2.35 x\n"
-        );
-        let err = check_linkage(Target::Linux, &deps).unwrap_err();
-        assert!(err.contains("libX11.so.6"), "{err}");
-    }
-
-    #[test]
-    fn an_empty_report_is_a_builder_that_did_not_look_rather_than_a_pass() {
-        for target in Target::ALL {
-            let err = check_linkage(target, "nothing here\n").unwrap_err();
-            assert!(err.contains("did not read the binary"), "{target}: {err}");
-        }
-    }
-
-    const DUMPBIN: &str = "Microsoft (R) COFF/PE Dumper Version 14.44.35207.0\n\
-         Copyright (C) Microsoft Corporation.  All rights reserved.\n\
-         \n\
-         Dump of file sunlit-earth.exe\n\
-         \n\
-         File Type: EXECUTABLE IMAGE\n\
-         \n\
-         \x20 Image has the following dependencies:\n\
-         \n\
-         \x20   KERNEL32.dll\n\
-         \x20   ADVAPI32.dll\n\
-         \x20   d3d12.dll\n\
-         \n\
-         \x20 Summary\n\
-         \n\
-         \x20     1000 .data\n";
-
-    /// The claim a Windows release binary makes is about its own imports, and it
-    /// cannot be checked by running it: a guest with the redistributable
-    /// installed runs a dynamically linked binary perfectly well.
-    #[test]
-    fn the_windows_linkage_proves_the_static_runtime_on_the_artifact() {
-        let linkage = check_linkage(Target::Windows, DUMPBIN).expect("no runtime imports");
-        assert_eq!(linkage.crt_static, Some(true));
-        assert!(linkage.imports.iter().any(|i| i == "KERNEL32.dll"));
-        assert!(!linkage.imports.iter().any(|i| i.contains("Summary")));
-        assert!(linkage.glibc_floor.is_none());
-
-        for dll in FORBIDDEN_IMPORTS {
-            let with = format!("{DUMPBIN}    {dll}\n");
-            let err = check_linkage(Target::Windows, &with).unwrap_err();
-            assert!(err.contains(dll), "{err}");
-            assert!(
-                err.contains("crt-static") || err.contains("static C runtime"),
-                "{err}"
-            );
-        }
-        // Windows spells its own DLLs in whatever case it feels like.
-        let shouty = DUMPBIN.replace("d3d12.dll", "VCRUNTIME140.DLL");
-        assert!(check_linkage(Target::Windows, &shouty).is_err());
-    }
-
-    #[test]
-    fn a_build_record_round_trips() {
-        let info = BuildInfo {
-            format_version: BUILD_INFO_VERSION,
-            target: Target::Linux.slug().to_owned(),
-            arch: "x86_64".to_owned(),
-            commit: "0123456789abcdef".to_owned(),
-            describe: "v0.1.0-3-g0123456".to_owned(),
-            dirty: false,
-            built_utc: "2026-08-28T12:00:00Z".to_owned(),
-            duration_secs: 1_234,
-            channel: "1.100.0".to_owned(),
-            toolchain: "rustc 1.100.0".to_owned(),
-            cache: vec![cache::Report {
-                archive: cache::Kind::Target.slug().to_owned(),
-                restored: true,
-                bytes: Some(512_000_000),
-                written_utc: Some("2026-08-29T09:30:00Z".to_owned()),
-                reason: None,
-                saved: true,
-                copied_in_secs: Some(41),
-                copied_out_secs: Some(40),
-            }],
-            builder: Builder::Vm(BuilderInfo {
-                image: Image::LinuxBuilder.slug().to_owned(),
-                template_hash: "crc32:deadbeef".to_owned(),
-                built_utc: "2026-08-28T09:00:00Z".to_owned(),
-                source: "ubuntu 22.04 cloud image".to_owned(),
-                parent_checksum: None,
-            }),
-            linkage: Some(Linkage {
-                needed: EXPECTED_NEEDED.iter().map(|s| (*s).to_owned()).collect(),
-                glibc_floor: Some("2.35".to_owned()),
-                imports: Vec::new(),
-                crt_static: None,
-            }),
-            bundles: vec![BundleInfo {
-                name: "sunlit-earth-0.1.0-linux-x86_64".to_owned(),
-                archive: "sunlit-earth-0.1.0-linux-x86_64.tar.gz".to_owned(),
-                entries: 17,
-                texture_lookup_delta: Some(31.75),
-            }],
-            verified_in: Some(Image::Linux.slug().to_owned()),
-            xtask_version: "0.1.0".to_owned(),
-        };
-        let parsed = BuildInfo::from_json(&info.to_json()).expect("round trip");
-        assert_eq!(parsed, info);
-        // The two facts a reader looks for first are the commit and the channel.
-        let json = info.to_json();
-        assert!(json.contains("\"commit\""), "{json}");
-        assert!(json.contains("\"channel\": \"1.100.0\""), "{json}");
-        assert!(json.contains("\"glibc_floor\": \"2.35\""), "{json}");
-        // A Linux record carries no Windows fields at all rather than empty ones.
-        assert!(!json.contains("crt_static"), "{json}");
-        assert!(!json.contains("imports"), "{json}");
-        // And the bundle section says what was written and what the two renders
-        // in the desktop guest measured, which is decision 32 recorded rather
-        // than claimed.
-        assert!(
-            json.contains("sunlit-earth-0.1.0-linux-x86_64.tar.gz"),
-            "{json}"
-        );
-        assert!(json.contains("texture_lookup_delta"), "{json}");
-
-        // A run with no bundle carries no bundle section at all, the way a
-        // Linux record carries no Windows fields.
-        let mut bare = info.clone();
-        bare.bundles.clear();
-        assert!(!bare.to_json().contains("bundle"), "{}", bare.to_json());
-
-        // The two verification fields are the exception, and they are the
-        // exception because the record travels inside the bundle: a reader who
-        // never saw the command run has to be able to tell an unverified
-        // release from one nobody wrote the field for.
-        let mut unverified = info.clone();
-        unverified.verified_in = None;
-        if let Some(bundle) = unverified.bundles.first_mut() {
-            bundle.texture_lookup_delta = None;
-        }
-        let json = unverified.to_json();
-        assert!(json.contains("\"verified_in\": null"), "{json}");
-        assert!(json.contains("\"texture_lookup_delta\": null"), "{json}");
-        assert_eq!(BuildInfo::from_json(&json).expect("round trip"), unverified);
-
-        // The other builder, which is told apart by the tag rather than by
-        // which fields happen to be filled in.
-        let mut hosted = info.clone();
-        hosted.builder = Builder::Hosted(HostedInfo {
-            runner_image: "macOS 26.0.20250901".to_owned(),
-            run_id: Some("34055254636".to_owned()),
-            run_url: Some(
-                "https://github.com/sunlit-earth/sunlit-earth/actions/runs/34055254636".to_owned(),
-            ),
-        });
-        hosted.linkage = None;
-        let json = hosted.to_json();
-        assert!(json.contains("\"kind\": \"hosted\""), "{json}");
-        assert!(json.contains("34055254636"), "{json}");
-        assert!(!json.contains("linkage"), "{json}");
-        assert_eq!(BuildInfo::from_json(&json).expect("round trip"), hosted);
-        assert!(
-            info.to_json().contains("\"kind\": \"vm\""),
-            "{}",
-            info.to_json()
-        );
-    }
-
-    #[test]
-    fn the_dist_directory_is_under_the_target_directory_and_per_platform() {
-        for platform in bundle::Platform::ALL {
-            let dir = dist_dir(platform);
-            assert!(
-                dir.ends_with(Path::new("dist").join(platform.slug())),
-                "{dir:?}"
-            );
-        }
-        let dirs: Vec<PathBuf> = bundle::Platform::ALL.into_iter().map(dist_dir).collect();
-        for (index, dir) in dirs.iter().enumerate() {
-            assert!(!dirs[index + 1..].contains(dir), "{dir:?} is not its own");
-        }
-    }
-
-    #[test]
-    fn what_the_artifact_needs_to_run_is_stated_per_target() {
-        let windows = runtime_requirements(Target::Windows);
-        assert!(windows.contains("Windows 10"), "{windows}");
-        assert!(windows.contains("no redistributable"), "{windows}");
-        let linux = runtime_requirements(Target::Linux);
-        assert!(linux.contains("2.35"), "{linux}");
-        assert!(linux.contains("fontconfig"), "{linux}");
-    }
-}
+mod tests;

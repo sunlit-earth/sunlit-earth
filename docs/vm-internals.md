@@ -17,9 +17,9 @@ cargo xtask vm view <image>        # Its desktop (vmconnect for Hyper-V, VNC for
 cargo xtask vm smoke <image>       # Boot, run a trivial job through the guest contract, take it down
 cargo xtask vm status              # Images, media, overlays, running VMs, disk footprint
 cargo xtask vm down <image|all>    # End the guest, keep the image
-cargo xtask vm purge <image|all> [--vm] [--image] [--iso] [--cache] [-f]
+cargo xtask vm purge <image|all> [--vm] [--image] [--iso] [-f]
 cargo xtask e2e --target <host|windows|linux> [--keep] [--allow-expired-image] [--desktop <d>] [--session-type <t>] [--screens <n>]
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 ```
 
 An `<image>` is one of four slugs: `windows` and `linux` are the desktop guests the e2e
@@ -33,7 +33,7 @@ The host tools the VM commands run go through `host::facts::resolve_tool`, which
 
 ## Setup, teardown and run state
 
-`vm setup` never reboots or signs anyone out; it reports what needs one. `vm doctor` changes nothing. `vm down` is the cheap teardown: it ends the guest and deletes its run state, which the next boot recreates. `vm stop` is the other one, for the builder images alone: `Provider::stop` asks the guest to shut itself down (QMP `system_powerdown`, or `Stop-VM` without `-TurnOff`) and after `provider::SHUTDOWN_GRACE` insists the way `destroy` does, reporting which of the two happened as `Stopped::ShutDown` or `Stopped::Killed` and printing a line at the moment it stops asking, since a kill leaves a filesystem the guest never closed and the next boot of that overlay opens with a repair pass; a teardown collapses the two, because it deletes the overlay they differ over. `RunState::stopped` records which of the two a not-running guest is, and the overlay and the record both stay where they are. `vm start` resumes one through `vm::resume`, which is `boot` without the overlay creation plus `Provider::readdress`, since a builder may have been stopped for hours and QEMU's loopback ports may belong to another guest by now. Both refuse a desktop image and quote the reason (`vm::persistence_refusal`): a resumed overlay is not pristine, which is the same argument that keeps a compiler out of those images. A resume that fails takes the opposite branch from a boot that fails (`vm::after_failed_resume` against `vm::after_failure`): a boot tears its guest down because it created that overlay three lines earlier, and a resume was called to preserve one, so it leaves the guest and the overlay alone, puts `stopped` back if the guest never came up, and prints the way back and the way out. The failure it is written for is the one decision 2's kill makes likelier, a guest that has not answered because it is running a repair pass, which is the moment the build directory is worth the most. What reads `stopped` besides those two is everything that would otherwise treat a kept build directory as a crash: `vm status`, `RunState::cost_of_ending`, the line `vm::clearing_line` prints when a boot discards one anyway, and `artifacts::found_from`, which is the staging build's reuse decision. A command that boots a guest of its own tears it down the same way when it is finished with it, and `vm::run_state_paths` is the one list of what that removes: the record, the overlay, and the three things a boot writes beside them, each named by the `Store` method the writer uses, which are the scratch a job's script was written into (`job_scratch`), the scratch the Windows hand-over launcher is staged in (`handover_scratch`), and the per-VM copy of the firmware's variables a QEMU boot makes (`firmware_vars`). So a green run leaves `vm status` nothing to report. Two things in the run directory are deliberately outside that list: `vm.log`, because a failed boot's message quotes its tail and names its path, and the bundle a release build assembles (`bundle_scratch`), because it outlives the guest it was staged into by the seconds it takes to write the final record into it and archive it, and a teardown that took it deleted the bundle whose textures that boot had just proved. `dist` removes its own, and `vm down` and `vm purge` sweep one a dead run left behind, because both take the run directory whole rather than reading the list. `vm purge` is the disk-space one: everything a target has on disk unless `--vm`, `--image`, `--iso`, or `--cache` narrows it, and it asks before deleting unless `-f` is given. `e2e --target host` is what `cargo e2e` does, kept as one command so the manual real-GPU run and the VM runs are the same thing. The one-VM-at-a-time rule is one *desktop* guest at a time for the same reason (`vm::may_run_beside`): a builder is exempt in both directions, because what the rule protects is a host oversubscribed by two guests each sized for the whole of it and a compiler beside the thing it compiles for is not that pair. The exemption comes with the number, so a boot that proceeds beside another guest prints `vm::beside_line`, which names it and adds up what the two hold.
+`vm setup` never reboots or signs anyone out; it reports what needs one. `vm doctor` changes nothing. `vm down` is the cheap teardown: it ends the guest and deletes its run state, which the next boot recreates. `vm stop` is the other one, for the builder images alone: `Provider::stop` asks the guest to shut itself down (QMP `system_powerdown`, or `Stop-VM` without `-TurnOff`) and after `provider::SHUTDOWN_GRACE` insists the way `destroy` does, reporting which of the two happened as `Stopped::ShutDown` or `Stopped::Killed` and printing a line at the moment it stops asking, since a kill leaves a filesystem the guest never closed and the next boot of that overlay opens with a repair pass; a teardown collapses the two, because it deletes the overlay they differ over. `RunState::stopped` records which of the two a not-running guest is, and the overlay and the record both stay where they are. `vm start` resumes one through `vm::resume`, which is `boot` without the overlay creation plus `Provider::readdress`, since a builder may have been stopped for hours and QEMU's loopback ports may belong to another guest by now. Both refuse a desktop image and quote the reason (`vm::persistence_refusal`): a resumed overlay is not pristine, which is the same argument that keeps a compiler out of those images. A resume that fails takes the opposite branch from a boot that fails (`vm::after_failed_resume` against `vm::after_failure`): a boot tears its guest down because it created that overlay three lines earlier, and a resume was called to preserve one, so it leaves the guest and the overlay alone, puts `stopped` back if the guest never came up, and prints the way back and the way out. The failure it is written for is the one decision 2's kill makes likelier, a guest that has not answered because it is running a repair pass, which is the moment the build directory is worth the most. What reads `stopped` besides those two is everything that would otherwise treat a kept build directory as a crash: `vm status`, `RunState::cost_of_ending`, the line `vm::clearing_line` prints when a boot discards one anyway, and `artifacts::found_from`, which is the staging build's reuse decision. A command that boots a guest of its own tears it down the same way when it is finished with it, and `vm::run_state_paths` is the one list of what that removes: the record, the overlay, and the three things a boot writes beside them, each named by the `Store` method the writer uses, which are the scratch a job's script was written into (`job_scratch`), the scratch the Windows hand-over launcher is staged in (`handover_scratch`), and the per-VM copy of the firmware's variables a QEMU boot makes (`firmware_vars`). So a green run leaves `vm status` nothing to report. Two things in the run directory are deliberately outside that list: `vm.log`, because a failed boot's message quotes its tail and names its path, and the bundle a release build assembles (`bundle_scratch`), because it outlives the guest it was staged into by the seconds it takes to write the final record into it and archive it, and a teardown that took it deleted the bundle whose textures that boot had just proved. `dist` removes its own, and `vm down` and `vm purge` sweep one a dead run left behind, because both take the run directory whole rather than reading the list. `vm purge` is the disk-space one: everything a target has on disk unless `--vm`, `--image`, or `--iso` narrows it, and it asks before deleting unless `-f` is given. `e2e --target host` is what `cargo e2e` does, kept as one command so the manual real-GPU run and the VM runs are the same thing. The one-VM-at-a-time rule is one *desktop* guest at a time for the same reason (`vm::may_run_beside`): a builder is exempt in both directions, because what the rule protects is a host oversubscribed by two guests each sized for the whole of it and a compiler beside the thing it compiles for is not that pair. The exemption comes with the number, so a boot that proceeds beside another guest prints `vm::beside_line`, which names it and adds up what the two hold.
 
 ## Images: bases and layers
 
@@ -125,40 +125,10 @@ build. So `commands::dist` boots a pristine overlay of the target's builder imag
 in a `git archive` of `HEAD` without `textures/`, and runs `cargo build --release
 --locked -p sunlit-earth` in there with `cargo` named by absolute path. Nothing else of
 the host reaches it: no `target/`, no `~/.cargo`, no environment, and the toolchain is
-installed by the name `rust-toolchain.toml` pins (`guest::toolchain`). The one thing a
-build may inherit is what an earlier build of the same image on the same channel left
-behind, which is the build cache, and never anything of the host's own.
-
-That cache is `<store>/cache/<builder slug>/`, two zstd archives with a JSON sidecar each
-(`store::cache`): `registry.tar.zst` is the guest's `~/.cargo/registry` and `~/.cargo/git`,
-and `target.tar.zst` is its build directory, which `CARGO_TARGET_DIR` puts at
-`<guest root>/cargo-target` so the `rm -rf src` at the top of every job cannot reach it.
-The guest packs and unpacks both, because a restored registry is tens of thousands of small
-files and `scp -r` is a round trip per file; the host only stores and transfers them, so it
-needs no zstd of its own and `vm doctor`'s tool list is unchanged. What keeps it a cache
-rather than a shortcut is that it cannot decide what the binary is: the source tree is
-extracted with `-m`, so no committed file can look older than an artifact built from it,
-and because that is an argument about the guest's clock a restored build directory also
-gives up this workspace's own fingerprints and the binary linked from them, which makes
-`sunlit-core` and `sunlit-earth` units cargo compiles again whatever the times say;
-`--locked` and the lockfile's checksums mean a restored registry holds only what the
-network would have handed over; and `cache::restorable` discards a cache whole rather than
-merging it when the channel or the builder image moves, in a line naming the field that
-moved. A failed build saves nothing, and the registry is not packed again while a
-*restored* one's `Cargo.lock` has not moved: a sidecar that was refused describes an
-archive nothing will read again, so reading its hash as "the host already has this" would
-leave the registry cold until the lockfile happened to move. `--no-cache` skips restore and save both, and
-`build-info.json`'s `cache` section says per archive which of those happened and what each
-transfer cost, so what a release inherited is readable afterwards rather than taken on
-trust. Measured warm against cold: 4m 04s against 6m 58s on Windows and 3m 49s against
-5m 28s on Linux, for archives of about 120 MiB and 615 MiB. The cache's own round trip is
-44 to 64 seconds on Linux and 1m 42s on Windows, and 62 of those Windows seconds are one
-step, unpacking the crate registry, which is the small-files cost that put the unpacking in
-the guest to begin with; every step prints what it took, a duration on Linux and a reading
-of the clock on either side of it on Windows, where computing the difference would cost a
-process spawn or a bet on the locale's time format. The cache is inventory rather than run state, so `vm status`
-counts it per image, `vm down` never takes it, and `vm purge <image> --cache` is what frees
-it.
+installed by the name `rust-toolchain.toml` pins (`guest::toolchain`). Nothing of an
+earlier build reaches it either: the overlay is new every time, so each run downloads and
+compiles all dependencies. `CARGO_TARGET_DIR` puts the build directory at
+`<guest root>/cargo-target`, where the `rm -rf src` at the top of the job cannot reach it.
 
 Two claims a release binary makes cannot be checked by running it, so the builder reads
 its own output with the tools it has and the host parses that: `dumpbin /dependents` must

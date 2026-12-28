@@ -79,7 +79,7 @@ Things that follow from how it is built:
 ### Release builds
 
 ```bash
-cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--no-cache] [--allow-expired-image] [--allow-dirty]
+cargo xtask dist [--target <windows|linux|all>] [--keep] [--no-verify] [--allow-expired-image] [--allow-dirty]
 cargo xtask bundle --platform <windows|linux|macos> --exe <path> [--out <dir>] [--verify]
 ```
 

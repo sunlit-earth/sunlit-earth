@@ -15,7 +15,7 @@ use sunlit_core::scene::eclipse;
 use sunlit_core::scene::scene_time::SceneTime;
 use sunlit_core::scene::sky;
 
-use crate::harness::Harness;
+use crate::harness::{Harness, PACK_TIMEOUT};
 use crate::packs::build_every_pack;
 use crate::support;
 use crate::test_support::{self, ScratchDir};
@@ -292,7 +292,7 @@ fn measure_what_the_shadow_costs_a_preview_frame() {
             config.cloud = Some(std::sync::Arc::new(support::FixtureClouds::bands()));
             config.params = params;
         });
-        harness.wait_for_textures("the Earth fixture's cube");
+        harness.wait_for_textures_within(PACK_TIMEOUT, "the Earth fixture's cube");
         harness.wait_for_slot_texture("moon_texture");
         harness.wait_for_slot_texture("milky_way_texture");
         harness.wait_for_slot_texture("cloud_texture");

@@ -22,7 +22,9 @@ use sunlit_core::scene::camera::CameraParams;
 use sunlit_core::scene::scene_time::SceneTime;
 
 use crate::groups::FRAME;
-use crate::harness::{Harness, TIMEOUT, has_lit_pixels, on_day, start_engine, test_params};
+use crate::harness::{
+    Harness, PACK_TIMEOUT, TIMEOUT, has_lit_pixels, on_day, start_engine, test_params,
+};
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::settled;
@@ -99,7 +101,7 @@ fn the_first_frame_packs_make_the_textures_ready() {
         config.texture_resolution = 2048;
         config.params = blend_on(MARCH_10);
     });
-    harness.wait_for_textures("the first-frame packs");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the first-frame packs");
 
     for kind in [PackKind::Mask, PackKind::Day(2), PackKind::Night] {
         assert!(fixture.pack_exists(kind), "no {kind:?} pack was built");
@@ -163,7 +165,7 @@ fn a_new_month_is_drawn_from_its_own_floor_and_a_publish_waits_for_it() {
         config.clock = clock_for_config;
         config.params = blend_on(MARCH_10);
     });
-    harness.wait_for_textures("March");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "March");
     let march = harness.export(FRAME.0, FRAME.1);
     assert!(
         !fixture.pack_exists(PackKind::Day(8)),
@@ -175,7 +177,7 @@ fn a_new_month_is_drawn_from_its_own_floor_and_a_publish_waits_for_it() {
         .send(EngineCommand::UpdateParams(Box::new(blend_on(SEPTEMBER_5))));
     harness.engine.send(EngineCommand::RenderWallpaperNow);
 
-    let deadline = std::time::Instant::now() + TIMEOUT;
+    let deadline = std::time::Instant::now() + PACK_TIMEOUT;
     let mut ready_first = false;
     let mut published = false;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
@@ -193,7 +195,7 @@ fn a_new_month_is_drawn_from_its_own_floor_and_a_publish_waits_for_it() {
             _ => {}
         }
     }
-    assert!(published, "no publish within {TIMEOUT:?}");
+    assert!(published, "no publish within {PACK_TIMEOUT:?}");
     assert!(fixture.pack_exists(PackKind::Day(8)));
     assert_eq!(sink.publications().len(), 1, "one publish");
     assert_ne!(
@@ -220,7 +222,7 @@ fn a_publish_at_startup_waits_for_the_first_frame_packs() {
     });
     harness.engine.send(EngineCommand::RenderWallpaperNow);
 
-    let deadline = std::time::Instant::now() + TIMEOUT;
+    let deadline = std::time::Instant::now() + PACK_TIMEOUT;
     let mut ready_first = false;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
         match event {
@@ -239,7 +241,7 @@ fn a_publish_at_startup_waits_for_the_first_frame_packs() {
             _ => {}
         }
     }
-    panic!("no publish within {TIMEOUT:?}");
+    panic!("no publish within {PACK_TIMEOUT:?}");
 }
 
 /// The live clock crossing into the next month between two renders holds a
@@ -270,7 +272,7 @@ fn a_publish_after_the_month_turned_waits_for_the_new_floor() {
         };
         config.params.time = SceneTime::Live;
     });
-    harness.wait_for_textures("October");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "October");
     harness.settle();
     assert!(
         !fixture.pack_exists(PackKind::Day(10)),
@@ -280,7 +282,7 @@ fn a_publish_after_the_month_turned_waits_for_the_new_floor() {
     clock.advance(std::time::Duration::from_secs(1));
     harness.engine.send(EngineCommand::RenderWallpaperNow);
 
-    let deadline = std::time::Instant::now() + TIMEOUT;
+    let deadline = std::time::Instant::now() + PACK_TIMEOUT;
     let mut ready_first = false;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
         match event {
@@ -297,7 +299,7 @@ fn a_publish_after_the_month_turned_waits_for_the_new_floor() {
             _ => {}
         }
     }
-    panic!("no publish within {TIMEOUT:?}");
+    panic!("no publish within {PACK_TIMEOUT:?}");
 }
 
 /// A sink whose monitor query moves the clock on, so that the time a publish
@@ -346,7 +348,7 @@ fn an_export_closes_the_pause_gate_however_long_the_engine_was_idle() {
         config.clock = clock_for_config;
         config.params = blend_on(MARCH_10);
     });
-    harness.wait_for_textures("March");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "March");
     harness.settle();
     let april = PackKind::Day(3);
     assert!(
@@ -370,11 +372,11 @@ fn an_export_closes_the_pause_gate_however_long_the_engine_was_idle() {
     }
 
     harness.advance(&clock, Duration::from_mins(1));
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + PACK_TIMEOUT;
     while !fixture.pack_exists(april) {
         assert!(
             Instant::now() < deadline,
-            "April was not built within {TIMEOUT:?} of the gate opening"
+            "April was not built within {PACK_TIMEOUT:?} of the gate opening"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -421,7 +423,7 @@ fn night_mode_reads_the_night_half_of_the_page_table() {
         config.cache_dir = Some(dir.join("cache"));
         config.params = base;
     });
-    harness.wait_for_textures("the day, the night and the mask");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the day, the night and the mask");
 
     let day = harness.picture(
         &SceneParams {
@@ -547,7 +549,7 @@ fn a_pack_whose_floor_is_damaged_is_built_again_on_the_next_start() {
     drop(harness);
 
     let harness = start();
-    harness.wait_for_textures("a floor built again");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "a floor built again");
     let pack = tiles::Pack::open(&path).expect("the pack built again");
     assert!(
         pack.read(&face(&pack)).is_ok(),

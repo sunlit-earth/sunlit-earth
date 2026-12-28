@@ -11,7 +11,7 @@ use sunlit_core::engine::{EngineCommand, EngineEvent};
 use sunlit_core::scene::scene_time::SceneTime;
 
 use crate::groups::{Plain, plain};
-use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, test_params};
 use crate::sinks::{RecordingSink, two_screens};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start};
@@ -239,7 +239,7 @@ fn a_hold_announces_readiness_when_the_tiles_land() {
             time::OffsetDateTime::UNIX_EPOCH,
         ));
     });
-    harness.wait_for_textures("the first view");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the first view");
     settled(&harness, "the first view's tiles", |_| true);
     harness.settle();
 

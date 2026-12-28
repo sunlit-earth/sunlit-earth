@@ -14,7 +14,7 @@ use sunlit_core::engine::{EngineCommand, TileReport};
 use sunlit_core::params::SceneParams;
 use sunlit_core::scene::camera::{CameraParams, OrbitalCamera};
 
-use crate::harness::{Harness, TIMEOUT, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, test_params};
 use crate::packs::build_every_pack;
 use crate::test_support::{self, ScratchDir};
 use crate::turns::gpu;
@@ -145,7 +145,7 @@ pub(crate) fn last_frame(harness: &Harness) -> Option<Vec<u8>> {
 /// The frame drawn from the floor alone at `view`, the engine being at the
 /// resolution setting's lowest, which allows no tile, as a preview frame.
 fn floor_frame(harness: &Harness, view: &SceneParams) -> Vec<u8> {
-    harness.wait_for_textures("the floors");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors");
     harness.settle();
     let (frame, _, _) = harness.frame_after_change(view);
     frame
@@ -209,7 +209,7 @@ fn a_camera_move_brings_its_tiles_in_and_evicts_what_it_needs_room_for() {
         config.tile_layers = Some(LAYERS);
         stand_still(config);
     });
-    harness.wait_for_textures("the floors");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors");
     let before = settled(&harness, "the tiles over Africa", |r| !r.wanted.is_empty());
     assert_eq!(before.capacity, LAYERS);
 
@@ -297,7 +297,7 @@ fn a_resolution_switch_purges_the_tiles_and_takes_the_new_cap() {
     let dir = ScratchDir::new("engine_tiles_resolution");
     test_support::write_earth_fixture(&dir.join("textures"));
     let harness = start(&dir, |config| config.params = day_over(20.0, 0.0, 0.1));
-    harness.wait_for_textures("the floors");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors");
     let finest = tiles::Geometry::level_of(EARTH.face);
     let levels = |r: &TileReport| {
         let mut levels: Vec<u8> = r.resident.iter().map(|id| id.key.level).collect();
@@ -456,7 +456,7 @@ fn a_patch_of_sea_ice_keeps_its_mean_color_from_the_closest_zoom_to_the_farthest
     let dir = ScratchDir::new("engine_tiles_sea_ice");
     test_support::write_earth_fixture(&dir.join("textures"));
     let harness = start(&dir, |config| config.params = march_over(PACK, 0.0));
-    harness.wait_for_textures("March's floor");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "March's floor");
 
     for (what, center) in [("pack", PACK), ("marginal ice", MARGINAL_ICE)] {
         let near = march_over(center, 0.0);

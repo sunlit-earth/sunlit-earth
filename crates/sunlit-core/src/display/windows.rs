@@ -11,7 +11,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows_sys::core::BOOL;
 
-use super::Monitor;
+use super::{Monitor, Output};
 
 /// `IDesktopWallpaper` behind a small safe wrapper.
 ///
@@ -24,6 +24,22 @@ use super::Monitor;
 /// wrapped here, so the rest of the module never writes `unsafe` and the
 /// invariants are argued once each rather than at every call site.
 pub(crate) mod shell;
+
+/// Every monitor, or `None` where Windows would not list them.
+pub(super) fn monitors() -> Option<Vec<Monitor>> {
+    match enumerate_monitors() {
+        Ok(monitors) => Some(monitors),
+        Err(e) => {
+            tracing::warn!(error = %e, "cannot enumerate the monitors");
+            None
+        }
+    }
+}
+
+/// Windows has no display server to describe its outputs.
+pub(super) fn outputs() -> Option<Vec<Output>> {
+    None
+}
 
 /// Declare this process per-monitor DPI aware, once, before anything asks Win32
 /// where a monitor is.
@@ -145,7 +161,7 @@ fn describe(hmonitor: HMONITOR) -> Option<ActiveMonitor> {
     clippy::cast_sign_loss,
     reason = "a monitor rectangle arrives in Win32's signed pixels and a Monitor holds unsigned extents"
 )]
-pub(crate) fn enumerate_monitors() -> Result<Vec<Monitor>, String> {
+fn enumerate_monitors() -> Result<Vec<Monitor>, String> {
     let mut monitors: Vec<Monitor> = active_monitors()?
         .into_iter()
         .enumerate()

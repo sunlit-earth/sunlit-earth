@@ -1,3 +1,4 @@
+use super::linux::parse_outputs;
 use super::*;
 
 /// The shape `xrandr --query` answers with in the Linux test guest: one

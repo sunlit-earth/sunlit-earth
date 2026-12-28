@@ -49,6 +49,10 @@ pub const CACHE_SUBDIR: &str = "tile_cache";
 /// Levels in a tile's blob: the layer and the one mip below it.
 pub const TILE_LEVELS: u32 = 2;
 
+/// The most tiled levels a geometry may have, which is what an entry of the
+/// renderer's page table has room to tell apart.
+pub const MAX_TILED_LEVELS: u32 = 4;
+
 /// The sizes a pack is cut to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Geometry {
@@ -112,10 +116,9 @@ impl Geometry {
     }
 
     pub(crate) fn check(&self) -> Result<(), String> {
-        let most = crate::renderer::tiles::MAX_TILED_LEVELS;
-        if self.levels == 0 || self.levels > most {
+        if self.levels == 0 || self.levels > MAX_TILED_LEVELS {
             return Err(format!(
-                "{self:?}: a page table entry names one to {most} tiled levels"
+                "{self:?}: a page table entry names one to {MAX_TILED_LEVELS} tiled levels"
             ));
         }
         let coarsest = self.face >> (self.levels - 1);

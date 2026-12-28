@@ -1,5 +1,5 @@
 //! How much sunlight the Moon leaves at a point, and how that is drawn: the
-//! half `sphere.wgsl` has a twin of.
+//! half `eclipse.wgsl` has a twin of.
 
 use std::f32::consts::PI;
 
@@ -14,7 +14,7 @@ use crate::scene::disk_occlusion::overlap_area;
 ///
 /// Measured in the frame of the axis, from differences of numbers the size
 /// of the Moon's distance, so it holds in f32 where the angle between the two
-/// directions would not. `sphere.wgsl`'s `eclipse_light` is its twin.
+/// directions would not. `eclipse.wgsl`'s `eclipse_light` is its twin.
 #[must_use]
 pub fn light_left(shadow: &ShadowAxis, point: Vec3) -> f32 {
     disks_seen_from(shadow, point).map_or(1.0, |(moon, separation)| {
@@ -145,7 +145,7 @@ impl ShadowLook {
 
 /// The share of the reach over which the falloff's power curve starts as a
 /// straight line, since its own start is vertical and draws the umbra a rim.
-/// `sphere.wgsl` has it as `ECLIPSE_SOFT_START`.
+/// `eclipse.wgsl` has it as `ECLIPSE_SOFT_START`.
 const SOFT_START: f32 = 0.03;
 
 /// The smallest reach the mapping divides by, which keeps a reach of zero

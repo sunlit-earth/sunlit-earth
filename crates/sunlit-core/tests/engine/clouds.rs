@@ -17,7 +17,7 @@ use sunlit_core::scene::scene_time::{SceneTime, instant_of_override};
 use crate::clouds_variant::wait_for_cloud_size;
 use crate::cube::CubeFixture;
 use crate::groups::surface;
-use crate::harness::{Harness, TIMEOUT, on_day, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT, on_day, test_params};
 use crate::sinks::{RecordingSink, screen};
 use crate::support;
 use crate::turns::{gpu, shared_gpu};
@@ -415,7 +415,7 @@ fn has_cloud_texture(harness: &Harness) -> bool {
 
 /// The scene of the switch cases: the grid, with a cloud layer that draws when
 /// it is switched on.
-fn switched(clouds_enabled: bool) -> SceneParams {
+pub(crate) fn switched(clouds_enabled: bool) -> SceneParams {
     SceneParams {
         clouds_enabled,
         cloud_opacity: 0.85,
@@ -617,7 +617,7 @@ fn a_cloud_layer_with_nothing_to_show_says_so_before_the_first_retry() {
 }
 
 /// Block until the layer has settled, and answer whether it is drawn.
-fn first_answer(harness: &Harness) -> bool {
+pub(crate) fn first_answer(harness: &Harness) -> bool {
     let deadline = std::time::Instant::now() + TIMEOUT;
     while let Ok(event) = harness.events.recv_deadline(deadline) {
         if let EngineEvent::CloudsSettled { drawn } = event {
@@ -629,7 +629,7 @@ fn first_answer(harness: &Harness) -> bool {
 }
 
 /// What the engine waits before the first retry, from `cloud_fetcher`.
-const FIRST_RETRY: Duration = Duration::from_secs(15);
+pub(crate) const FIRST_RETRY: Duration = Duration::from_secs(15);
 
 /// Day mode reads the mask itself, for the ocean color, so a publish waits for
 /// it whether the cloud layer is drawn or not. Every pack but the mask's is
@@ -666,7 +666,7 @@ fn a_day_publish_waits_for_the_mask(clouds: bool) {
         "a Day publish went out without the mask, clouds {clouds}"
     );
     gate.open();
-    assert!(harness.wait_for_publish().is_ok());
+    assert!(harness.wait_for_publish_within(PACK_TIMEOUT).is_ok());
     assert_eq!(sink.publications().len(), 1, "clouds {clouds}");
 }
 
@@ -1061,7 +1061,7 @@ fn a_cube_that_is_not_resident_starts_the_cloud_wait_over() {
         "the premise: September's floor holds the wallpaper"
     );
     gate.open();
-    harness.wait_for_textures("September");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "September");
     assert!(no_publish_follows(&harness));
 
     harness.advance(&clock, CLOUD_WAIT.saturating_sub(short));

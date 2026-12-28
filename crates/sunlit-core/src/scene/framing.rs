@@ -9,17 +9,17 @@
 //! - The Earth lens is `glam::camera::rh::proj::directx::perspective(fov_y, aspect, ..)`, so its scale in
 //!   pixels per unit of tan-space is `height / (2 * tan(fov / 2))` and does not
 //!   depend on the width at all.
-//! - The sky lens is stereographic and anchored the other way: `sphere.wgsl`
+//! - The sky lens is stereographic and anchored the other way: `sky_lens.wgsl`
 //!   builds its NDC as `radial * r / edge * vec2(1, aspect)`, which puts the
 //!   frame's *horizontal* edge at `tan(sky_fov / 4)`, so its scale is
 //!   `width / (2 * tan(sky_fov / 4))` and does not depend on the height.
 //! - The pan is in NDC, halves of the frame on each axis.
 //!
 //! [`output_framing`] is the one translation from the first set of units to
-//! the second, and [`OutputParams`] is the proof that a render went through it.
+//! the second, and [`OutputParams`](crate::params::OutputParams) is the proof
+//! that a render went through it.
 
 use crate::display::layout::Rect;
-use crate::params::{OutputParams, SceneParams};
 use crate::scene::sky_lens::{SKY_FOV_MAX, SKY_FOV_MIN};
 
 /// The framing values a render takes from the settings, before any output is
@@ -37,22 +37,6 @@ pub struct Framing {
     /// Pan, in halves of the short edge, as `SceneParams` carries it.
     pub offset_x: f32,
     pub offset_y: f32,
-}
-
-impl From<&SceneParams> for Framing {
-    /// The four values a render takes from the settings, read in one place.
-    ///
-    /// `sunlit-earth displays` prints the plan this leads to and the engine
-    /// renders it. Two readings of `SceneParams` would let the printed plan and
-    /// the drawn one drift the moment a fifth field is added here.
-    fn from(params: &SceneParams) -> Self {
-        Self {
-            camera_fov: params.camera.fov_deg,
-            sky_fov: params.sky_fov,
-            offset_x: params.camera.offset_x,
-            offset_y: params.camera.offset_y,
-        }
-    }
 }
 
 /// The framing one output is rendered with, in the units the shader takes,
@@ -74,20 +58,6 @@ pub struct OutputFraming {
 }
 
 impl OutputFraming {
-    /// `params` with this framing in place of its own: what the render of one
-    /// output draws, and what the wanted set of its tiles is computed from.
-    ///
-    /// The one way to an [`OutputParams`], which is what every render takes.
-    #[must_use]
-    pub fn applied_to(&self, params: &SceneParams) -> OutputParams {
-        let mut framed = *params;
-        framed.camera.fov_deg = self.camera_fov;
-        framed.sky_fov = self.sky_fov;
-        framed.camera.offset_x = self.offset_x;
-        framed.camera.offset_y = self.offset_y;
-        OutputParams::framed(&framed)
-    }
-
     /// Whether either lens was clamped.
     pub fn clamped(&self) -> bool {
         self.camera_clamped || self.sky_clamped

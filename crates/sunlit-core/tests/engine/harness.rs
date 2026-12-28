@@ -42,9 +42,13 @@ pub(crate) fn try_start_engine(config: EngineConfig) -> Result<EngineHandle, Str
 
 /// How long to wait for something that has to happen before giving up.
 ///
-/// It only ends a case that hangs, so it is far past what any of them needs:
-/// building a year of packs beside a busy compiler takes over a minute.
-pub(crate) const TIMEOUT: Duration = Duration::from_mins(5);
+/// It only ends a case that hangs, so it is far past what any of them needs. A
+/// wait for packs that are still to be built takes [`PACK_TIMEOUT`].
+pub(crate) const TIMEOUT: Duration = Duration::from_mins(1);
+
+/// The same for a wait that lasts until the engine has built packs: a year of
+/// them beside a busy compiler takes over a minute.
+pub(crate) const PACK_TIMEOUT: Duration = Duration::from_mins(5);
 
 /// Deterministic test parameters: the procedural grid texture, no MSAA, a
 /// fixed date so the sun does not move between runs.
@@ -310,13 +314,18 @@ impl Harness {
     /// Block until the textures the current mode needs are loaded, or panic on
     /// timeout. Preview frames arriving in the meantime are discarded.
     pub(crate) fn wait_for_textures(&self, what: &str) {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_textures_within(TIMEOUT, what);
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_textures_within(&self, limit: Duration, what: &str) {
+        let deadline = std::time::Instant::now() + limit;
         while let Ok(event) = self.events.recv_deadline(deadline) {
             if matches!(event, EngineEvent::TexturesReady) {
                 return;
             }
         }
-        panic!("{what}: no TexturesReady within {TIMEOUT:?}");
+        panic!("{what}: no TexturesReady within {limit:?}");
     }
 
     /// Block until an overlay's texture has reached the GPU, by its GPU label.
@@ -326,7 +335,12 @@ impl Harness {
     /// in a frame asks the memory report whether the renderer owns the texture
     /// yet, which is the only thing that answers it.
     pub(crate) fn wait_for_slot_texture(&self, label: &str) {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_slot_texture_within(TIMEOUT, label);
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_slot_texture_within(&self, limit: Duration, label: &str) {
+        let deadline = std::time::Instant::now() + limit;
         while std::time::Instant::now() < deadline {
             let report = self
                 .engine
@@ -337,7 +351,7 @@ impl Harness {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        panic!("the {label} did not arrive within {TIMEOUT:?}");
+        panic!("the {label} did not arrive within {limit:?}");
     }
 
     /// The size of the last frame among the events of the next few iterations
@@ -360,13 +374,18 @@ impl Harness {
 
     /// Block until the engine has finished a publish attempt.
     pub(crate) fn wait_for_publish(&self) -> Result<String, String> {
-        let deadline = std::time::Instant::now() + TIMEOUT;
+        self.wait_for_publish_within(TIMEOUT)
+    }
+
+    /// The same, with a limit of the case's own.
+    pub(crate) fn wait_for_publish_within(&self, limit: Duration) -> Result<String, String> {
+        let deadline = std::time::Instant::now() + limit;
         while let Ok(event) = self.events.recv_deadline(deadline) {
             if let EngineEvent::WallpaperSet(result) = event {
                 return result;
             }
         }
-        panic!("no publish finished within {TIMEOUT:?}");
+        panic!("no publish finished within {limit:?}");
     }
 
     /// Send a display-change hint and wait until the engine has taken it.

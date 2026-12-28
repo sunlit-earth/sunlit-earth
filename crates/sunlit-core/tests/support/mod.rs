@@ -377,7 +377,7 @@ impl sunlit_core::assets::cloud_source::CloudSource for FixtureClouds {
 
 /// The settings an output of `width` by `height` frames into `output`.
 ///
-/// The inverse of the short edge rule in `display::layout::output_framing`
+/// The inverse of the short edge rule in `scene::framing::output_framing`
 /// for a screen or an export, whose short edge is the shorter side: `output`
 /// carries the vertical Earth lens, the horizontal sky lens and the NDC pan
 /// the renderer takes, and what comes back is the settings that frame into

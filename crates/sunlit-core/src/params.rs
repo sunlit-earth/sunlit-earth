@@ -11,6 +11,7 @@ use crate::color::Rgb8;
 use crate::config::AppConfig;
 use crate::scene::camera::{CameraParams, held_longitude, longitude_of};
 use crate::scene::eclipse;
+use crate::scene::framing::{Framing, OutputFraming};
 use crate::scene::scene_time::SceneTime;
 use crate::scene::sky::SkyState;
 
@@ -411,15 +412,41 @@ impl SceneParams {
 /// The scene one output draws: [`SceneParams`] with the fields of view and
 /// the pan turned from the settings' short edge units into that output's own.
 ///
-/// Only [`crate::scene::framing::OutputFraming::applied_to`] builds one, and
-/// every render takes one, so a render path that skips the derivation does not
-/// compile. It reads as the `SceneParams` it wraps.
+/// Only [`OutputFraming::applied_to`] builds one, and every render takes one,
+/// so a render path that skips the derivation does not compile. It reads as the
+/// `SceneParams` it wraps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OutputParams(SceneParams);
 
-impl OutputParams {
-    pub(crate) fn framed(params: &SceneParams) -> Self {
-        Self(*params)
+impl From<&SceneParams> for Framing {
+    /// The four values a render takes from the settings, read in one place.
+    ///
+    /// `sunlit-earth displays` prints the plan this leads to and the engine
+    /// renders it. Two readings of `SceneParams` would let the printed plan and
+    /// the drawn one drift the moment a fifth field is added here.
+    fn from(params: &SceneParams) -> Self {
+        Self {
+            camera_fov: params.camera.fov_deg,
+            sky_fov: params.sky_fov,
+            offset_x: params.camera.offset_x,
+            offset_y: params.camera.offset_y,
+        }
+    }
+}
+
+impl OutputFraming {
+    /// `params` with this framing in place of its own: what the render of one
+    /// output draws, and what the wanted set of its tiles is computed from.
+    ///
+    /// The one way to an [`OutputParams`], which is what every render takes.
+    #[must_use]
+    pub fn applied_to(&self, params: &SceneParams) -> OutputParams {
+        let mut framed = *params;
+        framed.camera.fov_deg = self.camera_fov;
+        framed.sky_fov = self.sky_fov;
+        framed.camera.offset_x = self.offset_x;
+        framed.camera.offset_y = self.offset_y;
+        OutputParams(framed)
     }
 }
 

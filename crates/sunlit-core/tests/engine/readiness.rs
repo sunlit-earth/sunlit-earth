@@ -23,7 +23,7 @@ use sunlit_core::renderer::surface_sampler_descriptor;
 use sunlit_core::renderer::tiles::TileId;
 
 use crate::cover::ScriptedProbe;
-use crate::harness::{Harness, TIMEOUT};
+use crate::harness::{Harness, PACK_TIMEOUT, TIMEOUT};
 use crate::packs::build_every_pack;
 use crate::sinks::{RecordingSink, screen};
 use crate::test_support::{self, ScratchDir};
@@ -100,8 +100,8 @@ fn rig_configured(
         config.tile_gate = gate_for_config;
         configure(config);
     });
-    harness.wait_for_textures("the floors and the preview's tiles");
-    harness.wait_for_slot_texture("night_floor");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors and the preview's tiles");
+    harness.wait_for_slot_texture_within(PACK_TIMEOUT, "night_floor");
     Rig {
         dir,
         harness,
@@ -121,7 +121,17 @@ fn missing(report: &TileReport) -> usize {
 
 /// The report once `until` holds of it.
 fn report_when(harness: &Harness, what: &str, until: impl Fn(&TileReport) -> bool) -> TileReport {
-    let deadline = Instant::now() + TIMEOUT;
+    report_within(TIMEOUT, harness, what, until)
+}
+
+/// The same, with a limit of the case's own.
+fn report_within(
+    limit: Duration,
+    harness: &Harness,
+    what: &str,
+    until: impl Fn(&TileReport) -> bool,
+) -> TileReport {
+    let deadline = Instant::now() + limit;
     loop {
         let report = tile_report(harness);
         if until(&report) {
@@ -405,9 +415,11 @@ fn to_another_month_from(rig: &Rig, params: &SceneParams) -> usize {
 }
 
 /// The report once the screen's tiles of `month` are in the set, which is
-/// once its floor is resident and its pack open.
+/// once its floor is resident and its pack open, which may still have to be
+/// built.
 fn screen_wanted_in(rig: &Rig, month: usize) -> TileReport {
-    let report = report_when(
+    let report = report_within(
+        PACK_TIMEOUT,
         &rig.harness,
         "the new month's screen tiles are wanted",
         |r| {
@@ -521,7 +533,7 @@ fn the_tile_wait_is_not_renewed_by_the_packs_of_other_months() {
 
     rig.harness
         .advance(&rig.clock, TILE_WAIT.saturating_sub(Duration::from_secs(1)));
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + PACK_TIMEOUT;
     while rig
         .harness
         .engine

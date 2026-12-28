@@ -3,7 +3,7 @@
 //! The checker owns the kept state and answers to the update thread's loop,
 //! which wakes it on every request and at least every [`WAKE_INTERVAL`]. It
 //! asks the injected [`Clock`] what is due and never sleeps on wall time, so a
-//! test walks days of schedule with a [`MockClock`](crate::engine::clock::MockClock)
+//! test walks days of schedule with a [`MockClock`](crate::clock::MockClock)
 //! and a scripted source.
 
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use tracing::{info, warn};
 use super::feed::{self, Feed, Offer, Verdict};
 use super::source::{Fetched, UpdateSource};
 use super::state::{Store, UpdateState};
-use crate::engine::clock::Clock;
+use crate::clock::Clock;
 
 /// How old the last successful check may get before the next one.
 pub const CHECK_INTERVAL: Duration = Duration::from_hours(24);

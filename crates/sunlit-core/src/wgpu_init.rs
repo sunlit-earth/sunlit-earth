@@ -125,7 +125,7 @@ pub(crate) struct WgpuContext {
     /// Supported MSAA sample counts for the color format (always includes 1).
     ///
     /// Every requested count is resolved against this list before it can reach
-    /// a render target; see `renderer::resolve_sample_count`.
+    /// a render target; see `sample_count::resolve_sample_count`.
     pub supported_sample_counts: Vec<u32>,
     /// What kind of adapter it is. A CPU adapter gets its surfaces decoded to
     /// plain texels and sampled without anisotropy; `docs/rendering.md` says

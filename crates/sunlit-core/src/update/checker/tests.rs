@@ -5,7 +5,7 @@ use crossbeam_channel::{Sender, bounded};
 use time::OffsetDateTime;
 
 use super::*;
-use crate::engine::clock::MockClock;
+use crate::clock::MockClock;
 use crate::test_support::ScratchDir;
 
 const FIXTURE: &[u8] = include_bytes!("../../../tests/fixtures/update_feed_v1.json");

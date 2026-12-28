@@ -14,9 +14,8 @@ use crossbeam_channel::Sender;
 use tracing::{debug, error, info, warn};
 
 use super::wallpaper_sink::{Frame, JobImages, WallpaperJob};
-use super::{
-    CLOUD_WAIT, Engine, EngineEvent, ExportError, ExportLimit, TILE_WAIT, join_notes, tile_output,
-};
+use super::wanted::tile_output;
+use super::{CLOUD_WAIT, Engine, EngineEvent, ExportError, ExportLimit, TILE_WAIT, join_notes};
 use crate::display::Monitor;
 use crate::display::layout::{self, Rect};
 use crate::params::OutputParams;

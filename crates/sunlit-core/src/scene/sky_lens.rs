@@ -17,7 +17,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 
 /// The widest sky the shader will accept, and the narrowest.
 ///
-/// `sphere.wgsl` clamps `sky_fov` to this range before taking the lens radius,
+/// `sky_lens.wgsl` clamps `sky_fov` to this range before taking the lens radius,
 /// so a derived value outside it is a value the shader silently will not honor
 /// and the derivation has to say so instead.
 ///
@@ -63,7 +63,7 @@ pub struct ScreenCircle {
 /// A direction `theta` from the view axis lands at `tan(theta / 2)`, and the
 /// frame's horizontal edge is `sky_fov / 2` from the axis, so this is the
 /// divisor that puts that edge at NDC 1. Mirrors `sky_lens_edge_radius` in
-/// `sphere.wgsl`, clamp included. `sky_fov_deg` is an output's horizontal
+/// `sky_lens.wgsl`, clamp included. `sky_fov_deg` is an output's horizontal
 /// lens, which a wide output or a span derives wider than the slider goes and a
 /// narrow one narrower, which is why the bounds are the layout's own.
 pub fn sky_lens_edge_radius(sky_fov_deg: f32) -> f32 {
@@ -142,7 +142,7 @@ pub fn globe_screen_circle(
 /// The view-space direction a framebuffer position looks along.
 ///
 /// The analytic inverse of [`sky_lens_disc`] at a zero half-angle, and the same
-/// inversion `sky_lens_direction` performs in `sphere.wgsl`. Refraction is the
+/// inversion `sky_lens_direction` performs in `sky_lens.wgsl`. Refraction is the
 /// one thing that needs it here: the lift is a distance on screen, and the
 /// honest way to turn it back into a direction is the lens itself rather than a
 /// second linearization of it.

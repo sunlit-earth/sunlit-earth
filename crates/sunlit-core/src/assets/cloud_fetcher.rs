@@ -20,16 +20,12 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use crate::config::{DEFAULT_TEXTURE_RESOLUTION, TEXTURE_RESOLUTIONS};
+use crate::notify::NotifyFn;
 
 use super::cloud_haze;
 use super::cloud_source::{CloudSource, Download};
 use super::mailbox::{DecodedTextureMessage, TextureMailbox};
 use super::texture_loader::{self, Channels, DecodedImage, Pixels};
-
-/// Callback invoked after a new frame has been posted, so a client that only
-/// works on demand knows there is something waiting. Headless callers that poll
-/// on their own schedule pass a no-op.
-pub(crate) type NotifyFn = Arc<dyn Fn() + Send + Sync>;
 
 /// A notify callback that does nothing.
 #[cfg(test)]

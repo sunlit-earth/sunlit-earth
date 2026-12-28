@@ -829,12 +829,12 @@ fn save_config_to(config: &AppConfig, path: &Path) {
 /// `desired` is asked for: `desired` itself, or the highest count below it, or
 /// the lowest on offer when every count is above it.
 ///
-/// Through the renderer's own `resolve_sample_count`, so the combo box shows
+/// Through the engine's own `resolve_sample_count`, so the combo box shows
 /// the count the engine draws with.
 ///
 /// Returns the index as `i32` for direct use with Slint's `set_aa_index()`.
 pub fn find_sample_count_index(aa_counts: &[u32], desired: u32) -> i32 {
-    let resolved = crate::renderer::resolve_sample_count(desired, aa_counts, u32::MAX);
+    let resolved = crate::sample_count::resolve_sample_count(desired, aa_counts, u32::MAX);
     slint_index(aa_counts.iter().position(|&c| c == resolved).unwrap_or(0))
 }
 

@@ -13,7 +13,7 @@ use sunlit_core::scene::camera::{CameraParams, longitude_of, zoom_to_distance};
 use sunlit_core::scene::sky;
 
 use crate::groups::plain;
-use crate::harness::test_params;
+use crate::harness::{PACK_TIMEOUT, test_params};
 use crate::test_support::{self, ScratchDir};
 use crate::tiles::{day_over, settled, start, tile_report};
 use crate::turns::{gpu, shared_gpu};
@@ -115,7 +115,7 @@ fn the_wanted_tiles_follow_the_turn_and_only_a_hand_on_the_time_is_a_drag() {
         config.params = sun_fixed;
         config.clock = for_config;
     });
-    harness.wait_for_textures("the floors and the preview's tiles");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the floors and the preview's tiles");
     let noon = settled(&harness, "the tiles at the start", |r| !r.wanted.is_empty());
 
     // The schedule draws the turned globe and asks for what came into view,

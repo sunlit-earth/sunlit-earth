@@ -5,6 +5,7 @@
 //! owns them. The Slint shell in `sunlit-app` is one client of this crate.
 
 pub mod assets;
+pub mod clock;
 pub mod color;
 pub mod config;
 pub mod cover;
@@ -16,8 +17,10 @@ pub mod geometry;
 pub mod image_file;
 pub mod memory;
 pub mod memory_report;
+mod notify;
 pub mod params;
 pub mod renderer;
+mod sample_count;
 pub mod scene;
 #[cfg(test)]
 mod test_support;

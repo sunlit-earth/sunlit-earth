@@ -11,7 +11,7 @@ use sunlit_core::engine::clock::MockClock;
 use sunlit_core::params::SceneParams;
 
 use crate::clouds_variant::wait_for_cloud_size;
-use crate::harness::{Harness, test_params};
+use crate::harness::{Harness, PACK_TIMEOUT, test_params};
 use crate::sinks::{RecordingSink, two_screens};
 use crate::support;
 use crate::test_support::{self, ScratchDir};
@@ -230,7 +230,7 @@ static SURFACE: LazyLock<Surface> = LazyLock::new(|| {
         // follow answers "unchanged" from a string compare.
         config.cloud_poll_interval = Duration::from_millis(50);
     });
-    harness.wait_for_textures("the Earth fixture's cube at startup");
+    harness.wait_for_textures_within(PACK_TIMEOUT, "the Earth fixture's cube at startup");
     Surface {
         harness,
         sink,

@@ -20,6 +20,7 @@ use crate::session::explain::{Prepared, Staging, lifecycle_explainer};
 use crate::session::request::BootRequest;
 use crate::store;
 use crate::store::state::StartReason;
+use crate::util::shell_quote;
 
 /// Where to run the suite.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -88,15 +89,12 @@ pub fn job_script(target: Target, paths: &GuestPaths) -> String {
              {textures}\
              export RUST_BACKTRACE=1\n\
              {harness} --ignored --test-threads=1 --nocapture\n",
-            app = artifacts::shell_quote(&paths.app),
-            fixtures = artifacts::shell_quote(&paths.fixtures),
+            app = shell_quote(&paths.app),
+            fixtures = shell_quote(&paths.fixtures),
             textures = paths.textures.as_ref().map_or_else(String::new, |dir| {
-                format!(
-                    "export SUNLIT_EARTH_TEXTURES={}\n",
-                    artifacts::shell_quote(dir)
-                )
+                format!("export SUNLIT_EARTH_TEXTURES={}\n", shell_quote(dir))
             }),
-            harness = artifacts::shell_quote(&paths.harness),
+            harness = shell_quote(&paths.harness),
             swaysock = LINUX_SWAYSOCK,
         ),
         Target::Windows => format!(
@@ -148,7 +146,7 @@ pub fn forward(target: Target, script: &str, lookup: impl Fn(&str) -> Option<Str
         .filter_map(|name| {
             let value = lookup(name).filter(|value| !value.trim().is_empty())?;
             Some(match target {
-                Target::Linux => format!("export {name}={}\n", artifacts::shell_quote(&value)),
+                Target::Linux => format!("export {name}={}\n", shell_quote(&value)),
                 Target::Windows => format!("set {name}={value}\r\n"),
             })
         })

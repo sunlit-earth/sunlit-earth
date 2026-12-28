@@ -96,8 +96,8 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 /// A `render` that failed after opening its output still leaves a file, so the
 /// existence of one is not evidence that anything was drawn.
 pub fn read_render(path: &Path) -> Result<Vec<u8>, String> {
-    let bytes = std::fs::read(path)
-        .map_err(|e| format!("the render brought back no {}: {e}", path.display()))?;
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("the render left no {}: {e}", path.display()))?;
     match png_size(&bytes) {
         Some((SMOKE_WIDTH, SMOKE_HEIGHT)) => Ok(bytes),
         Some((width, height)) => Err(format!(

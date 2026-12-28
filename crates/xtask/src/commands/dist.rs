@@ -135,14 +135,6 @@ pub fn kept_summary(image: Image) -> String {
     )
 }
 
-/// The executable's name inside a guest and in the dist directory.
-pub fn exe_name(target: Target) -> &'static str {
-    match target {
-        Target::Windows => "sunlit-earth.exe",
-        Target::Linux => "sunlit-earth",
-    }
-}
-
 /// Why a dirty tree is refused.
 ///
 /// The archive is of `HEAD` whatever the working tree holds, so building a dirty
@@ -248,7 +240,9 @@ fn one_target(
 
     let results = build_in_builder(runner, store, builder, pinned, &archive, options, kept)?;
 
-    let exe = results.join("artifacts").join(exe_name(target));
+    let exe = results
+        .join("artifacts")
+        .join(layout::exe_name(target.into()));
     if !exe.is_file() {
         return Err(format!(
             "the build reported success and brought back no {}",
@@ -335,12 +329,15 @@ fn one_target(
         )?;
 
         println!();
-        println!("{target}: {}", dist.join(exe_name(target)).display());
+        println!(
+            "{target}: {}",
+            dist.join(layout::exe_name(target.into())).display()
+        );
         println!("  built from {} in the {builder} image", git.describe);
         if let Some(archive) = &archive {
             println!(
                 "{}",
-                bundle::summary(&dist.join(file_name(archive)), verified.is_some())
+                bundle::summary(&dist.join(util::file_name(archive)), verified.is_some())
             );
         }
         println!("  {}", runtime_requirements(target));
@@ -607,15 +604,10 @@ fn publish(
     // The bundle moves in rather than being written here, because the scratch it
     // was assembled in is run state and this directory is the artifact.
     if let Some(archive) = archive {
-        copy(archive, &dist.join(file_name(archive)))?;
+        copy(archive, &dist.join(util::file_name(archive)))?;
     }
     std::fs::write(dist.join(layout::RECORD), info.to_json())
         .map_err(|e| format!("cannot write {}: {e}", layout::RECORD))
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 fn copy(from: &Path, to: &Path) -> Result<(), String> {

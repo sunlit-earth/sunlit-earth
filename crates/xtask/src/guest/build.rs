@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::guest::artifacts::{HostArtifacts, file_name, shell_quote};
+use crate::guest::artifacts::HostArtifacts;
 use crate::guest::builder::{
     BUILD_TIMEOUT, GUEST_TARGET_DIR, LIBCLANG_DIR, TOOLCHAIN_MARKER, archive_path, guest_archive,
     missing_toolchain, toolchain_probe,
@@ -23,6 +23,7 @@ use crate::session::request::BootRequest;
 use crate::session::{self, Session};
 use crate::store::inventory::ImageCondition;
 use crate::store::{self, Store};
+use crate::util::{file_name, shell_quote};
 
 /// The Cargo package and test target the suite lives in.
 pub const PACKAGE: &str = "sunlit-earth";

@@ -21,12 +21,13 @@
 //! and until this existed the first person handed a KDE guest had nowhere to
 //! look for the app.
 
-use crate::guest::artifacts::{GuestPaths, shell_quote};
+use crate::guest::artifacts::GuestPaths;
 use crate::provider::Provider;
 use crate::provider::target::{Image, ProviderKind, Target};
 use crate::runner::{encode_command, encode_text};
 use crate::store::Store;
 use crate::store::state::RunState;
+use crate::util::shell_quote;
 
 /// The launcher's name inside the guest, beside the staged binaries.
 pub const LAUNCHER: &str = "run-app.cmd";

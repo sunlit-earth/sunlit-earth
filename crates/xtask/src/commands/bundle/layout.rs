@@ -362,7 +362,8 @@ pub fn layout(platform: Platform, sources: &Sources) -> Vec<Item> {
     items
 }
 
-/// The binary's name inside the bundle.
+/// The binary's name inside the bundle, inside a guest and in the dist
+/// directory.
 pub fn exe_name(platform: Platform) -> &'static str {
     match platform {
         Platform::Windows => "sunlit-earth.exe",

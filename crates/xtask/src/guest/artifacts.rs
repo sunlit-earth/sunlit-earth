@@ -1,13 +1,14 @@
 //! What a guest is given, and getting it in there: the app, the test harness,
 //! the fixtures and the textures.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::guest::handover;
 use crate::provider;
 use crate::provider::target::Target;
 use crate::session::Session;
 use crate::store::Store;
+use crate::util::file_name;
 
 /// What the guest needs, on the host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,16 +22,6 @@ pub struct HostArtifacts {
     /// runs on a host that has never fetched them, with the render case looking
     /// at the procedural grid.
     pub textures: Option<PathBuf>,
-}
-
-/// Single-quote a value for `sh`.
-pub fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', r"'\''"))
-}
-
-pub(super) fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map_or_default(|n| n.to_string_lossy().into_owned())
 }
 
 /// Where each artifact lands inside the guest.

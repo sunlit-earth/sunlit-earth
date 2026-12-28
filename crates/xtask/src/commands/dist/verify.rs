@@ -5,8 +5,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::commands::bundle::layout::Bundled;
-use crate::guest::artifacts;
+use crate::commands::bundle::layout::{Bundled, exe_name};
 use crate::guest::job;
 use crate::provider;
 use crate::provider::target::{Image, Target};
@@ -22,7 +21,7 @@ use crate::store::Store;
 use crate::store::state::StartReason;
 use crate::util;
 
-use super::{Boot, Options, exe_name, keeps_guest};
+use super::{Boot, Options, keeps_guest};
 
 /// How long the verification render may take.
 pub const VERIFY_TIMEOUT: Duration = Duration::from_mins(15);
@@ -69,10 +68,10 @@ pub fn verify_job(target: Target, verification: &Verification) -> String {
                 root = crate::provider::GUEST_ROOT_LINUX,
             );
             if let Verification::Bundle { empty, .. } = verification {
-                let empty = artifacts::shell_quote(empty);
+                let empty = util::shell_quote(empty);
                 let _ = write!(script, "rm -rf {empty}\nmkdir -p {empty}\n");
             }
-            let exe = artifacts::shell_quote(match verification {
+            let exe = util::shell_quote(match verification {
                 Verification::Bundle { exe, .. } | Verification::Loose { exe } => exe,
             });
             let _ = writeln!(script, "{exe} --version || exit 1");
@@ -82,7 +81,7 @@ pub fn verify_job(target: Target, verification: &Verification) -> String {
                     "SUNLIT_EARTH_TEXTURES={empty} {exe} render \
                      --output \"$SUNLIT_E2E_ARTIFACTS/{GRID_FILE}\" \
                      --width {SMOKE_WIDTH} --height {SMOKE_HEIGHT} || exit 1",
-                    empty = artifacts::shell_quote(empty),
+                    empty = util::shell_quote(empty),
                 );
             }
             let _ = writeln!(
@@ -171,7 +170,7 @@ pub fn verify_in_desktop(
                 .provider
                 .copy_in(&session.state, &bundled.root, &format!("{root}/"))?;
             let staged = guest_join(target, root, &bundled.name);
-            let guest_exe = guest_join(target, &staged, exe_name(target));
+            let guest_exe = guest_join(target, &staged, exe_name(target.into()));
             if target == Target::Linux {
                 // scp carries a file's mode, and the tarball's header is what a
                 // user's own unpack reads; this is belt and braces over a
@@ -185,7 +184,7 @@ pub fn verify_in_desktop(
         } else {
             let bin_dir = provider::guest_bin(target);
             session.provider.copy_in(&session.state, exe, &bin_dir)?;
-            let guest_exe = guest_join(target, &bin_dir, exe_name(target));
+            let guest_exe = guest_join(target, &bin_dir, exe_name(target.into()));
             if target == Target::Linux {
                 let _ = session
                     .provider

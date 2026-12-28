@@ -735,7 +735,7 @@ pub fn record(path: &Path) -> Result<(String, u64, String), String> {
     Ok((name, bytes, checksum))
 }
 
-/// Rename, falling back to copy when the two paths are on different volumes.
+/// Put a disk the build reported in its place, if the build left one.
 pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
     if !from.is_file() {
         return Err(format!(
@@ -743,15 +743,7 @@ pub fn move_file(from: &Path, to: &Path) -> Result<(), String> {
             from.display()
         ));
     }
-    let _ = std::fs::remove_file(to);
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(from, to)
-        .map(|_| ())
-        .map_err(|e| format!("cannot move {} to {}: {e}", from.display(), to.display()))?;
-    let _ = std::fs::remove_file(from);
-    Ok(())
+    util::move_file(from, to)
 }
 
 #[cfg(test)]

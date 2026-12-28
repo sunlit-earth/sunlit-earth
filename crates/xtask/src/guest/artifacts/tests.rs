@@ -1,15 +1,6 @@
 use super::*;
 
 #[test]
-fn shell_quoting_survives_an_apostrophe_in_a_path() {
-    assert_eq!(
-        shell_quote("/mnt/c/Users/o'brien"),
-        r"'/mnt/c/Users/o'\''brien'"
-    );
-    assert_eq!(shell_quote("/plain"), "'/plain'");
-}
-
-#[test]
 fn guest_paths_follow_each_operating_systems_separator() {
     let linux = guest_paths(Target::Linux, "sunlit-earth", "e2e-1a2b", true);
     assert_eq!(linux.app, "/var/lib/sunlit-e2e/bin/sunlit-earth");

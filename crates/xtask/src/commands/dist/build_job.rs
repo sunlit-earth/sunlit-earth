@@ -3,12 +3,11 @@
 
 use std::path::Path;
 
+use crate::commands::bundle::layout::exe_name;
 use crate::guest::builder::{GUEST_TARGET_DIR, LIBCLANG_DIR};
 use crate::guest::toolchain::Toolchain;
 use crate::provider::target::Target;
 use crate::runner::{Cmd, Runner};
-
-use super::exe_name;
 
 /// The source archive: the committed tree without the texture assets.
 ///
@@ -65,7 +64,7 @@ pub fn build_job(target: Target, pinned: &Toolchain) -> String {
     match target {
         Target::Linux => {
             let root = crate::provider::GUEST_ROOT_LINUX;
-            let exe = exe_name(target);
+            let exe = exe_name(target.into());
             format!(
                 "#!/usr/bin/env bash\n\
                  set -euo pipefail\n\
@@ -98,7 +97,7 @@ pub fn build_job(target: Target, pinned: &Toolchain) -> String {
         }
         Target::Windows => {
             let root = crate::provider::GUEST_ROOT_WINDOWS;
-            let exe = exe_name(target);
+            let exe = exe_name(target.into());
             let libclang = LIBCLANG_DIR;
             format!(
                 "@echo off\r\n\

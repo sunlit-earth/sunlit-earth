@@ -655,7 +655,7 @@ fn install_packed(staged: &Path, destination: &Path) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
-    move_file(staged, destination)
+    crate::util::move_file(staged, destination)
 }
 
 /// Extract the media, find its boot images, and pack the copy.
@@ -813,22 +813,6 @@ fn make_writable(path: &Path) {
 
 #[cfg(not(windows))]
 fn make_writable(_path: &Path) {}
-
-/// Rename, falling back to a copy across volumes.
-fn move_file(from: &Path, to: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(to);
-    if std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::copy(from, to).map(|_| ()).map_err(|e| {
-        // A copy that stopped partway leaves a piece of an ISO where a whole one
-        // belongs, and nothing downstream would ever call it anything but media.
-        let _ = std::fs::remove_file(to);
-        format!("cannot move {} to {}: {e}", from.display(), to.display())
-    })?;
-    let _ = std::fs::remove_file(from);
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests;

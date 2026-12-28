@@ -35,7 +35,7 @@ use crate::release::record::{
 };
 use crate::release::render::{
     EMPTY_TEXTURES, GRID_FILE, SMOKE_FILE, SMOKE_HEIGHT, SMOKE_WIDTH, TEXTURE_LOOKUP_FLOOR,
-    grid_refusal, png_size, render_difference,
+    grid_refusal, read_render, render_difference,
 };
 use crate::runner::{Cmd, Runner};
 use crate::store;
@@ -403,19 +403,7 @@ pub fn render_comparison(runner: &dyn Runner, exe: &Path, work: &Path) -> Result
     let smoke = work.join(SMOKE_FILE);
     at(base().args(render(&smoke)).unset("SUNLIT_EARTH_TEXTURES"))?;
 
-    let read = |path: &Path| -> Result<Vec<u8>, String> {
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("the render left no {}: {e}", path.display()))?;
-        match png_size(&bytes) {
-            Some((SMOKE_WIDTH, SMOKE_HEIGHT)) => Ok(bytes),
-            Some((w, h)) => Err(format!(
-                "{} is {w}x{h}, and the render was asked for {SMOKE_WIDTH}x{SMOKE_HEIGHT}",
-                path.display()
-            )),
-            None => Err(format!("{} is not a PNG", path.display())),
-        }
-    };
-    let delta = render_difference(&read(&grid)?, &read(&smoke)?)?;
+    let delta = render_difference(&read_render(&grid)?, &read_render(&smoke)?)?;
     if delta < TEXTURE_LOOKUP_FLOOR {
         return Err(grid_refusal(delta, work));
     }

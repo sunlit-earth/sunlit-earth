@@ -422,7 +422,7 @@ impl crate::provider::Provider for HypervProvider<'_> {
     /// `destroy` uses `query_state` so that "the cmdlets did not work" stays
     /// distinguishable from "there is no such VM". The callers are `vm ssh`,
     /// `vm view`, `vm status`, the one-VM-at-a-time check, and the answer
-    /// `clear_stale_state` hands `vm::may_clear`. The first four either report
+    /// `clear_stale_state` hands `session::may_clear`. The first four either report
     /// it or refuse. The fifth decides whether a recorded image build is
     /// running, and so whether clearing it away is allowed at all. A query that
     /// failed answers no there, which would allow a live build to be cleared;

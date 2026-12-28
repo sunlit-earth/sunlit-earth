@@ -1,6 +1,5 @@
 use super::*;
 use crate::commands::bundle::fixtures::{fabricate, scratch, sources};
-use crate::provider::target::Target;
 
 /// Decision 29: named for the package version, not for `git describe`, and
 /// the archive is each platform's own format.
@@ -179,18 +178,6 @@ fn no_bundle_path_escapes_the_bundle_or_carries_a_backslash() {
             assert!(!item.path.starts_with('/'), "{}", item.path);
             assert!(!item.path.contains(".."), "{}", item.path);
         }
-    }
-}
-
-/// The bundle's binary is the one the dist directory holds, under the same
-/// name: two spellings of it would be two things to keep in step.
-#[test]
-fn the_bundles_binary_is_the_one_dist_names() {
-    for target in Target::ALL {
-        assert_eq!(
-            exe_name(Platform::from(target)),
-            crate::commands::dist::exe_name(target)
-        );
     }
 }
 

@@ -121,7 +121,7 @@ impl Store {
     /// directory, where `vm status` counts it and `vm down` and `vm purge` sweep
     /// it with everything else there.
     ///
-    /// It is deliberately *not* in `vm::run_state_paths`, which is the shorter
+    /// It is deliberately *not* in `session::run_state_paths`, which is the shorter
     /// list a run's own teardown deletes as it ends a guest: the bundle outlives
     /// the guest it was staged into by exactly the few seconds it takes to write
     /// the final record into it and archive it, and putting it on that list made

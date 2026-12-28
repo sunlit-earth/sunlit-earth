@@ -273,10 +273,10 @@ pub(crate) struct CloudUpdater {
     notify: NotifyFn,
     slots: CloudSlots,
     cache_dir: Option<PathBuf>,
-    /// Whether `SUNLIT_EARTH_CLOUD_URL` is in force, which decides what the
+    /// The URL `SUNLIT_EARTH_CLOUD_URL` names, which also decides what the
     /// cache entry is named after. Read once: the environment does not change
     /// under a running process.
-    overridden: bool,
+    override_url: Option<String>,
     /// Which image variant is being fetched, and which cache entry belongs to
     /// it. Follows the texture resolution through [`Self::set_resolution`].
     variant: (u32, u32),
@@ -287,6 +287,9 @@ pub(crate) struct CloudUpdater {
     url: String,
     image_path: Option<PathBuf>,
     meta_path: Option<PathBuf>,
+    /// The freshness of an image this updater has decoded, from the cache or
+    /// the network. A sidecar on disk is not read before its image has
+    /// decoded, since a 304 for an image nobody can show leaves no clouds.
     cached_meta: Option<CacheMeta>,
     /// Whether a map has been posted since construction, from the cache or
     /// the network. A cell because posting reads the updater and changes
@@ -337,25 +340,48 @@ impl CloudUpdater {
         cache_dir: Option<PathBuf>,
         resolution: u32,
     ) -> Self {
+        let override_url = crate::env_override(ENV_CLOUD_URL);
+        Self::with_override(
+            source,
+            mailbox,
+            notify,
+            slots,
+            cache_dir,
+            resolution,
+            override_url,
+        )
+    }
+
+    /// [`Self::new`] with the URL override given rather than read from the
+    /// environment.
+    fn with_override(
+        source: Arc<dyn CloudSource>,
+        mailbox: TextureMailbox,
+        notify: NotifyFn,
+        slots: CloudSlots,
+        cache_dir: Option<PathBuf>,
+        resolution: u32,
+        override_url: Option<String>,
+    ) -> Self {
         let variant = cloud_variant(resolution);
-        let url = cloud_url(resolution);
+        let url = resolve_cloud_url(override_url.as_deref(), resolution);
         source.retarget(&url);
-        let overridden = crate::env_override(ENV_CLOUD_URL).is_some();
-        let (image_path, meta_path) =
-            cache_paths(cache_dir.as_deref(), &cache_stem(variant, overridden));
-        let cached_meta = meta_path.as_ref().and_then(|p| load_cache_meta(p));
+        let (image_path, meta_path) = cache_paths(
+            cache_dir.as_deref(),
+            &cache_stem(variant, override_url.is_some()),
+        );
         Self {
             source,
             mailbox,
             notify,
             slots,
             cache_dir,
-            overridden,
+            override_url,
             variant,
             url,
             image_path,
             meta_path,
-            cached_meta,
+            cached_meta: None,
             posted: Cell::new(false),
             gate: None,
         }
@@ -382,7 +408,7 @@ impl CloudUpdater {
         }
         self.variant = variant;
 
-        let url = cloud_url(resolution);
+        let url = resolve_cloud_url(self.override_url.as_deref(), resolution);
         if url == self.url {
             // `SUNLIT_EARTH_CLOUD_URL` is in force, so the variant selected
             // nothing: the same image is served either way, and moving the
@@ -396,11 +422,10 @@ impl CloudUpdater {
 
         let (image_path, meta_path) = cache_paths(
             self.cache_dir.as_deref(),
-            &cache_stem(variant, self.overridden),
+            &cache_stem(variant, self.override_url.is_some()),
         );
         self.image_path = image_path;
         self.meta_path = meta_path;
-        self.cached_meta = self.meta_path.as_ref().and_then(|p| load_cache_meta(p));
         self.post_cached();
         true
     }
@@ -418,7 +443,11 @@ impl CloudUpdater {
 
     /// Decode the cached image, if any, and post it so clouds appear without
     /// waiting for the network.
-    pub fn post_cached(&self) -> bool {
+    ///
+    /// The entry's freshness sidecar counts only where its image was posted,
+    /// so an image that is gone or damaged is downloaded again.
+    pub fn post_cached(&mut self) -> bool {
+        self.cached_meta = None;
         let Some(path) = self.image_path.as_ref().filter(|p| p.exists()) else {
             return false;
         };
@@ -432,6 +461,7 @@ impl CloudUpdater {
                         "loaded cached cloud image"
                     );
                     self.post(img);
+                    self.cached_meta = self.meta_path.as_deref().and_then(load_cache_meta);
                     true
                 }
                 Err(e) => {
@@ -926,13 +956,14 @@ mod tests {
     }
 
     fn updater_for(source: Arc<ScriptedSource>, mailbox: &TextureMailbox) -> CloudUpdater {
-        CloudUpdater::new(
+        CloudUpdater::with_override(
             source,
             mailbox.clone(),
             no_notify(),
             SLOTS,
             None,
             DEFAULT_TEXTURE_RESOLUTION,
+            None,
         )
     }
 
@@ -1039,13 +1070,14 @@ mod tests {
         let notify: NotifyFn = Arc::new(move || {
             counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         });
-        let mut updater = CloudUpdater::new(
+        let mut updater = CloudUpdater::with_override(
             source,
             mailbox,
             notify,
             SLOTS,
             None,
             DEFAULT_TEXTURE_RESOLUTION,
+            None,
         );
 
         updater.poll_once();
@@ -1056,7 +1088,7 @@ mod tests {
     fn updater_without_a_cache_dir_posts_nothing_from_disk() {
         let source = Arc::new(ScriptedSource::new());
         let mailbox = TextureMailbox::new(SLOT_COUNT);
-        let updater = updater_for(source, &mailbox);
+        let mut updater = updater_for(source, &mailbox);
         assert!(!updater.post_cached());
         assert!(mailbox.take_all().is_empty());
     }
@@ -1074,10 +1106,48 @@ mod tests {
 
         // A fresh updater reads the ETag back and does not re-download.
         let mut second = cached_updater(&source, &mailbox, dir, DEFAULT_TEXTURE_RESOLUTION);
-        assert_eq!(second.poll_once(), PollOutcome::Unchanged);
-        assert_eq!(source.fetches(), 1);
         assert!(second.post_cached(), "the cached JPEG should decode");
         assert_eq!(maps_posted(&mailbox), 1);
+        assert_eq!(second.poll_once(), PollOutcome::Unchanged);
+        assert_eq!(source.fetches(), 1);
+    }
+
+    /// A sidecar whose image is gone or does not decode claims nothing: the
+    /// poll after a restart, or after a switch back, downloads the image again.
+    #[test]
+    fn a_cached_image_that_is_gone_or_damaged_is_downloaded_again() {
+        type Damage = fn(&Path);
+        let damages: [(&str, Damage); 3] = [
+            ("gone", |image| fs::remove_file(image).expect("remove")),
+            ("truncated", |image| {
+                let bytes = fs::read(image).expect("the image");
+                fs::write(image, &bytes[..20]).expect("truncate");
+            }),
+            ("empty", |image| fs::write(image, b"").expect("empty")),
+        ];
+        let (widest, narrowest) = widest_and_narrowest();
+        for (name, damage) in damages {
+            let scratch = ScratchDir::new(&format!("cloud_damaged_{name}"));
+            let image = scratch.join(&format!("{}.jpg", cache_stem(cloud_variant(widest), false)));
+            let source = Arc::new(ScriptedSource::new());
+            let mailbox = TextureMailbox::new(SLOT_COUNT);
+            let mut updater = cached_updater(&source, &mailbox, scratch.path(), widest);
+            assert_eq!(updater.poll_once(), PollOutcome::Updated);
+
+            damage(&image);
+            let mut restarted = cached_updater(&source, &mailbox, scratch.path(), widest);
+            assert!(!restarted.post_cached(), "{name}");
+            assert_eq!(restarted.poll_once(), PollOutcome::Updated, "{name}");
+
+            damage(&image);
+            updater.set_resolution(narrowest);
+            updater.set_resolution(widest);
+            assert_eq!(updater.poll_once(), PollOutcome::Updated, "{name}");
+
+            damage(&image);
+            let mut unposted = cached_updater(&source, &mailbox, scratch.path(), widest);
+            assert_eq!(unposted.poll_once(), PollOutcome::Updated, "{name}");
+        }
     }
 
     /// A download that comes back while the gate is closed is dropped with
@@ -1116,13 +1186,14 @@ mod tests {
         dir: &Path,
         resolution: u32,
     ) -> CloudUpdater {
-        CloudUpdater::new(
+        CloudUpdater::with_override(
             Arc::clone(source) as Arc<dyn CloudSource>,
             mailbox.clone(),
             no_notify(),
             SLOTS,
             Some(dir.to_path_buf()),
             resolution,
+            None,
         )
     }
 
@@ -1134,13 +1205,14 @@ mod tests {
     fn construction_points_the_source_at_the_variant_it_will_cache_under() {
         let source = Arc::new(ScriptedSource::new());
         let mailbox = TextureMailbox::new(SLOT_COUNT);
-        let _updater = CloudUpdater::new(
+        let _updater = CloudUpdater::with_override(
             Arc::clone(&source) as Arc<dyn CloudSource>,
             mailbox,
             no_notify(),
             SLOTS,
             None,
             8192,
+            None,
         );
         let retargets = source.retargets();
         assert_eq!(retargets.len(), 1, "expected one retarget: {retargets:?}");
@@ -1149,6 +1221,29 @@ mod tests {
             "unexpected URL: {}",
             retargets[0]
         );
+    }
+
+    #[test]
+    fn an_overridden_url_is_the_one_source_at_every_resolution() {
+        let scratch = ScratchDir::new("cloud_override");
+        let source = Arc::new(ScriptedSource::new());
+        let mailbox = TextureMailbox::new(SLOT_COUNT);
+        let url = "http://127.0.0.1:8080/clouds.jpg";
+        let mut updater = CloudUpdater::with_override(
+            Arc::clone(&source) as Arc<dyn CloudSource>,
+            mailbox,
+            no_notify(),
+            SLOTS,
+            Some(scratch.path().to_path_buf()),
+            8192,
+            Some(url.to_owned()),
+        );
+        assert_eq!(updater.poll_once(), PollOutcome::Updated);
+        assert!(!updater.set_resolution(2048));
+        assert_eq!(updater.poll_once(), PollOutcome::Unchanged);
+        assert_eq!(source.retargets(), [url]);
+        let stem = cache_stem(cloud_variant(2048), true);
+        assert!(scratch.join(&format!("{stem}.jpg")).is_file());
     }
 
     #[test]

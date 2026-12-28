@@ -255,6 +255,21 @@ fn adapter_type_rank(device_type: wgpu::DeviceType) -> u32 {
     }
 }
 
+/// The first adapter whose name contains what `WGPU_ADAPTER_NAME` asks for,
+/// in any case. A blank request is none.
+fn adapter_named(
+    requested: Option<&str>,
+    mut names: impl Iterator<Item = String>,
+) -> Option<usize> {
+    let requested = requested.filter(|name| !name.trim().is_empty())?;
+    let lower = requested.to_lowercase();
+    let index = names.position(|name| name.to_lowercase().contains(&lower));
+    if index.is_none() {
+        warn!(name = %requested, "WGPU_ADAPTER_NAME not found, using default selection");
+    }
+    index
+}
+
 fn select_adapter(adapters: &[wgpu::Adapter], force_software: bool) -> Option<&wgpu::Adapter> {
     if force_software {
         if let Some(adapter) = adapters
@@ -266,16 +281,10 @@ fn select_adapter(adapters: &[wgpu::Adapter], force_software: bool) -> Option<&w
         warn!("no software adapter found, using default selection");
     }
 
-    // Respect WGPU_ADAPTER_NAME env var
-    if let Ok(name) = std::env::var("WGPU_ADAPTER_NAME") {
-        let name_lower = name.to_lowercase();
-        if let Some(adapter) = adapters
-            .iter()
-            .find(|a| a.get_info().name.to_lowercase().contains(&name_lower))
-        {
-            return Some(adapter);
-        }
-        warn!(name = %name, "WGPU_ADAPTER_NAME not found, using default selection");
+    let requested = std::env::var("WGPU_ADAPTER_NAME").ok();
+    let names = adapters.iter().map(|a| a.get_info().name);
+    if let Some(index) = adapter_named(requested.as_deref(), names) {
+        return adapters.get(index);
     }
 
     adapters
@@ -317,6 +326,19 @@ mod tests {
             backend_options().dx12.shader_compiler,
             wgpu::Dx12Compiler::Fxc
         ));
+    }
+
+    #[test]
+    fn an_adapter_is_requested_by_part_of_its_name_and_never_by_a_blank_one() {
+        let named = |requested| {
+            let names = ["Intel(R) UHD Graphics", "NVIDIA GeForce RTX 4080"];
+            adapter_named(requested, names.into_iter().map(str::to_owned))
+        };
+        assert_eq!(named(Some("geforce")), Some(1));
+        assert_eq!(named(Some("Radeon")), None);
+        for blank in [None, Some(""), Some("  ")] {
+            assert_eq!(named(blank), None, "{blank:?}");
+        }
     }
 
     #[test]

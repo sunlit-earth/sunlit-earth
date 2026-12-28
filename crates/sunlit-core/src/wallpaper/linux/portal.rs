@@ -130,9 +130,10 @@ mod live {
 
     /// Ask the portal to make `image` the background.
     ///
-    /// `Ok` carries a note when the portal is still waiting on its dialog: the
-    /// wallpaper changes once that is answered, and the answer is logged.
-    pub(in crate::wallpaper::linux) fn publish(image: &Path) -> Result<String, String> {
+    /// `None` once the wallpaper is set. A note when the portal is still waiting
+    /// on its dialog: the wallpaper changes once that is answered, and the
+    /// answer is logged.
+    pub(in crate::wallpaper::linux) fn publish(image: &Path) -> Result<Option<String>, String> {
         if PENDING.load(Ordering::SeqCst) {
             return Err(
                 "the portal's permission dialog from an earlier publish has not been \
@@ -227,12 +228,12 @@ mod live {
             .map_err(|e| refused(&e))?;
 
         match rx.recv_timeout(ANSWER) {
-            Ok(code) => response(code, registered).map(|()| String::new()),
-            Err(_) => Ok(
+            Ok(code) => response(code, registered).map(|()| None),
+            Err(_) => Ok(Some(
                 "the portal is asking whether Sunlit Earth may set the background; the \
                  wallpaper changes once that is answered"
                     .to_owned(),
-            ),
+            )),
         }
     }
 }

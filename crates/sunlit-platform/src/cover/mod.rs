@@ -472,6 +472,3 @@ pub fn mac_coverage(windows: &[MacWindow], displays: &[Screen], own_pid: u32) ->
     }
     Coverage::Clear
 }
-
-#[cfg(test)]
-mod tests;

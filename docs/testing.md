@@ -17,10 +17,10 @@ cargo fmt --check
 
 ```bash
 cargo test --test engine
-cargo test --test logic        # core and the app have one
+cargo test --test logic        # the platform crate, core and the app have one
 ```
 
-The unit tests of `sunlit-platform` need no GPU and no graphics crate: `cargo test -p sunlit-platform` compiles neither `wgpu` nor `naga`. From an empty target directory on Windows it built 61 crates in 29 s and ran the 195 tests in 5 s (2026-12-28).
+The tests of `sunlit-platform` need no GPU and no graphics crate: `cargo test -p sunlit-platform` compiles neither `wgpu` nor `naga`. From an empty target directory on Windows it built 61 crates in 29 s and ran the 195 tests in 5 s (2026-12-28).
 
 `-p <crate>` works too, but it makes cargo resolve features for that package alone and compile its own copy of the dependencies that come out different, 83 crates and 86 seconds for `cargo test -p sunlit-core` the first time (2026-12-28). Clippy includes the workspace's pedantic lint configuration. For an HTML coverage report, install `cargo-llvm-cov` and run:
 
@@ -35,7 +35,7 @@ The report is written under `target/llvm-cov/html/`. GPU and desktop requirement
 | Layer | Where | What | Runs on |
 |---|---|---|---|
 | Unit + property | inline in `src/`, or a sibling `tests.rs` | what needs private items, `proptest` invariants | all three |
-| Logic | `sunlit-core/tests/logic/`, `sunlit-app/tests/logic/` | pure functions through the public API: no GPU, engine, window or file | all three |
+| Logic | `tests/logic/` of `sunlit-platform`, `sunlit-core` and `sunlit-app` | pure functions through the public API: no GPU, engine, window or file | all three |
 | Engine integration | `sunlit-core/tests/engine/` | real engine, real GPU, headless | all three |
 | Soak | `sunlit-core/tests/soak.rs` | mock clock, fixture cloud, the Earth fixture's cube, 2 simulated days | all three |
 | Golden images | `sunlit-core/tests/golden.rs` | fixed scenes, software adapter, perceptual tolerance | all three, per-adapter references |

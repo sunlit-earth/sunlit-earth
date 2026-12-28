@@ -1,4 +1,4 @@
-use super::*;
+use sunlit_platform::cover::*;
 
 const OWN: u32 = 100;
 
@@ -575,8 +575,11 @@ fn the_cover_line_names_what_is_known() {
         Coverage::Unknown("no route".to_owned()).to_string(),
         "unknown; no route"
     );
-    assert_eq!(
-        Cover::new(Signal::PresentationMode).to_string(),
-        "an application, presentation mode"
-    );
+    let unnamed = Cover {
+        application: None,
+        pid: None,
+        monitor: None,
+        signal: Signal::PresentationMode,
+    };
+    assert_eq!(unnamed.to_string(), "an application, presentation mode");
 }

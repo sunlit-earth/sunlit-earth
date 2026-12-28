@@ -161,7 +161,7 @@ docs/                 see the table above
 ## Testing conventions
 
 - Test behavior, not constants: changing a preset or a default must not break a test.
-- Prefer the crate's `tests/` folder for new tests. Plain logic goes into the `logic` target of `sunlit-core` or `sunlit-earth`, which needs no GPU, engine, window or file and which `cargo unit` runs. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
+- Prefer the crate's `tests/` folder for new tests. Plain logic goes into the `logic` target of `sunlit-platform`, `sunlit-core` or `sunlit-earth`, which needs no GPU, engine, window or file and which `cargo unit` runs. Add a module to an existing target there rather than a new top level file, since every target links a binary of its own.
 - Write an inline `mod tests` only for a test that has to reach private items. Do not make an item `pub` just to test it from `tests/`. The xtask is the exception: it is a binary without a library, so all its tests stay in `src/`.
 - When an inline test module grows past about 200 lines, move it to a sibling file: `foo.rs` keeps `#[cfg(test)] mod tests;` and the tests go to `foo/tests.rs`, or to `tests.rs` beside a `mod.rs`. It still reaches private items there.
 - No test resolves user state: `sunlit_platform::user_state` panics in a process that has not claimed it, and only `main` claims. A test that wants to see a write holds `scratch_for_this_thread`, and a spawned binary goes through `app_command()`; `docs/testing.md` has the rule under "User state".

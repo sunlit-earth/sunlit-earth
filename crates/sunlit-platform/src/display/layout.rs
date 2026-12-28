@@ -315,4 +315,39 @@ pub fn crop(pixels: &[u8], canvas_width: u32, canvas_height: u32, rect: Rect) ->
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_modes_round_trip_through_their_positions_and_their_names() {
+        for mode in DisplayMode::ALL {
+            assert_eq!(
+                DisplayMode::from_index(i32::try_from(mode.index()).unwrap()),
+                mode
+            );
+            let text = toml::to_string(&Wrapper { mode }).unwrap();
+            assert!(text.contains(mode.name()), "{text}");
+            assert_eq!(toml::from_str::<Wrapper>(&text).unwrap().mode, mode);
+            assert_eq!(DisplayMode::from_name(mode.name()), Some(mode));
+            assert_ne!(mode.label(), "");
+        }
+        // A name nothing answers to costs the default rather than the rest of
+        // the config file.
+        assert_eq!(DisplayMode::from_name("every-other-screen"), None);
+        assert_eq!(
+            toml::from_str::<Wrapper>("mode = \"every-other-screen\"")
+                .unwrap()
+                .mode,
+            DisplayMode::default()
+        );
+        // Out of range is the default rather than a panic: the combo's index
+        // arrives from the UI, and -1 is what an empty combo answers with.
+        assert_eq!(DisplayMode::from_index(-1), DisplayMode::default());
+        assert_eq!(DisplayMode::from_index(99), DisplayMode::default());
+    }
+
+    #[derive(Serialize, Deserialize)]
+    struct Wrapper {
+        mode: DisplayMode,
+    }
+}

@@ -246,6 +246,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 34. **The e2e run after wave 3 is split.** The Linux and the Windows guest passed on 466b5d27, which has C4. C3 is covered by the runs in both guests after P.
 35. **`notify` and `test_support` moved to `sunlit-platform` as well** (P). `display::watch` needs the first, and the tests of both crates the second, of which the texture fixtures stay in core.
 36. **P's move commit carries the wiring** that makes it compile, so that every commit builds. There is no `logic` target in the new crate, since P wrote no test for one.
+37. **`sunlit-platform` has a `logic` target after all.** On the maintainer's request the tests of `cover` and `display::layout` moved there, 37 of 195. One round trip case of `DisplayMode` needs `from_name` and stays in `layout.rs`.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.

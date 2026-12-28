@@ -95,8 +95,8 @@ pub(crate) fn output_sky_as_setting_for(horizontal: f32, (width, height): (u32, 
 /// where something lands with `scene::sky_lens` needs.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(crate) fn drawn_at(settings: &SceneParams, viewport: glam::Vec2) -> SceneParams {
-    let framing = sunlit_core::display::layout::screen_framing(
-        sunlit_core::display::layout::Framing::from(settings),
+    let framing = sunlit_core::scene::framing::screen_framing(
+        sunlit_core::scene::framing::Framing::from(settings),
         viewport.x.round() as u32,
         viewport.y.round() as u32,
     );

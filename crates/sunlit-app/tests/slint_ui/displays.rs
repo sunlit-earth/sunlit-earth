@@ -8,12 +8,12 @@ use crate::support::window::{create_window, fabricated_monitors, saved_with};
 /// width-measured slider offered on the 16:9 screen most configs were tuned on,
 /// 60 to 180 degrees across, which is what the version 4 step converts them to.
 ///
-/// Its top is not the shader's ceiling either: `display::layout::SKY_FOV_MAX`
+/// Its top is not the shader's ceiling either: `scene::sky_lens::SKY_FOV_MAX`
 /// is 330, the widest sky a wide output or a span may derive, and the slider
 /// means the short edge every output extends outward from.
 #[test]
 fn test_the_sky_slider_covers_the_range_it_had_on_a_16_9_screen() {
-    use sunlit_core::display::layout::{Framing, screen_framing};
+    use sunlit_core::scene::framing::{Framing, screen_framing};
 
     let window = create_window();
     let across_16_9 = |sky_fov: f32| {

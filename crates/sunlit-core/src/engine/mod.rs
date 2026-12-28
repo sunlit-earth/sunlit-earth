@@ -29,13 +29,14 @@ use crate::assets::cloud_fetcher::CloudSlots;
 use crate::assets::mailbox::TextureMailbox;
 use crate::assets::tiles::TranscoderConfig;
 use crate::config::QualityTier;
-use crate::display::layout::{self, Framing};
+use crate::display::layout;
 use crate::params::{OutputParams, SceneParams};
 use crate::renderer::residency::{Output, surfaces_for};
 use crate::renderer::{
     RenderOutcome, Renderer, RendererConfig, SlotLayout, SurfaceFormats, resolve_sample_count,
     surface_sampler_descriptor,
 };
+use crate::scene::framing::{self, Framing};
 use crate::scene::sky::{self, SkyState};
 
 use clock::Clock;
@@ -429,7 +430,7 @@ impl Engine {
                 sky_interval(
                     &params,
                     false,
-                    layout::preview_short_edge(height, preview_screen),
+                    framing::preview_short_edge(height, preview_screen),
                     preview_enabled,
                 ),
                 now,
@@ -765,7 +766,7 @@ impl Engine {
         let interval = sky_interval(
             &self.params,
             self.excursion.is_some(),
-            layout::preview_short_edge(self.renderer.size().1, self.preview_screen),
+            framing::preview_short_edge(self.renderer.size().1, self.preview_screen),
             self.preview.enabled,
         );
         if interval != self.sky.interval {
@@ -1123,9 +1124,9 @@ impl Engine {
     /// cap, and for the anchor screen (plan decision 4).
     fn preview_output(&self) -> (OutputParams, f32) {
         let (width, height) = self.renderer.size();
-        let short_edge = layout::preview_short_edge(height, self.preview_screen);
+        let short_edge = framing::preview_short_edge(height, self.preview_screen);
         let framing =
-            layout::output_framing(Framing::from(&self.params), width, height, short_edge);
+            framing::output_framing(Framing::from(&self.params), width, height, short_edge);
         (framing.applied_to(&self.params), short_edge)
     }
 
@@ -1275,7 +1276,7 @@ impl Engine {
         }));
         outputs.extend(self.exports.iter().map(|export| {
             tile_output(
-                &layout::screen_framing(Framing::from(&self.params), export.width, export.height)
+                &framing::screen_framing(Framing::from(&self.params), export.width, export.height)
                     .applied_to(&self.params),
                 &exports_sky,
                 export.width,
@@ -1605,7 +1606,7 @@ pub fn preview_target_size(requested: (u32, u32), quality: QualityTier) -> (u32,
 
 /// How often the sky schedule redraws a scene drawn at live time, for a
 /// preview framed on a short edge of `preview_short_edge` pixels
-/// ([`layout::preview_short_edge`]) that is shown or not.
+/// ([`framing::preview_short_edge`]) that is shown or not.
 ///
 /// [`SKY_INTERVAL`], except for a Sun-fixed camera under live time with the
 /// preview shown: the surface beneath that camera crosses the frame at about

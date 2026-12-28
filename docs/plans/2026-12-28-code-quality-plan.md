@@ -277,6 +277,13 @@ Platform checks of `refactor/quality`:
 | 7d81736b | `macos-build.yml`, `check` mode, Intel | compiles with warnings as errors, unit tests green. Two attempts on Apple Silicon got no runner |
 | 466b5d27 | e2e, Linux guest, on a quiet host | 26 of 26 in 503 s |
 | 466b5d27 | e2e, Windows guest, on a quiet host | 27 of 27 in 604 s |
+| 38ea0705 | `macos-build.yml`, `check` mode, Intel | green |
+| a85e55e7 | `cargo clippy --all-targets`, `cargo test --workspace`, Windows desktop | no warnings, 2,294 passed, none failed |
+| a85e55e7 | e2e, Linux guest, KDE X11 | 26 of 26 in 494 s |
+| a85e55e7 | e2e, Windows guest | 27 of 27 in 542 s |
+| a85e55e7 | `macos-build.yml`, `check` mode, Intel | green |
+| a85e55e7 | `ci.yml`, Linux, Windows and macOS on Apple Silicon | green. The macOS job got a runner on the second attempt |
+| a85e55e7 | `release.yml` without publishing | green for Windows, Linux on both architectures and macOS on Intel. The Apple Silicon build got no runner in two attempts, so it has not run |
 
 ## Declined findings
 

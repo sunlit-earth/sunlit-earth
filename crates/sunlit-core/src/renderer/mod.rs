@@ -17,6 +17,7 @@ mod textures;
 pub mod tiles;
 pub mod uniforms;
 
+pub use gpu_setup::{PassSetup, Pipelines, Placeholders, shader_source};
 pub use render_pass::read_texture_rgba8;
 pub use sizing::build_aa_options;
 pub use slots::{SlotLayout, TEXTURE_LABELS};
@@ -38,7 +39,7 @@ use crate::scene::sky::{PlanetKind, SkyState};
 
 use frame::{FrameState, build_frame_state};
 use gpu_setup::{
-    COLOR_FORMAT, DEPTH_FORMAT, Pipelines, create_render_textures, rebuild_msaa_resources,
+    COLOR_FORMAT, DEPTH_FORMAT, create_render_textures, rebuild_msaa_resources,
     rebuild_render_textures,
 };
 use slots::{SLOT_LABELS, TextureMode};

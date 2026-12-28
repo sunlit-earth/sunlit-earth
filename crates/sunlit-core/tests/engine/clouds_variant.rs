@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use sunlit_core::engine::EngineCommand;
 
-use crate::display_change::{CHANGE_TIMEOUT, NOTHING_HAPPENS_IN};
 use crate::groups::FIXTURES;
 use crate::harness::{Harness, TIMEOUT};
 use crate::textures::mib;
@@ -312,6 +311,9 @@ fn a_switch_back_to_a_cached_variant_shows_it_again() {
     );
 }
 
+/// Longer than the worker takes over a poll of a source that is offline.
+const POLL_FAILS_WITHIN: Duration = Duration::from_millis(400);
+
 /// A switch must not empty the cloud slot: a cloudless globe while a download
 /// runs is a worse picture than one at the previous variant, and offline the
 /// gap would never close.
@@ -340,10 +342,9 @@ fn a_switch_keeps_the_old_cloud_texture_until_the_new_one_lands() {
         .engine
         .send(EngineCommand::SetTextureResolution(NARROW));
 
-    // The retarget is a command, so a reply to a later one proves it was taken;
-    // what follows has to be given a few of the engine's own ticks, because the
-    // assertion is that nothing happens.
-    let deadline = std::time::Instant::now() + CHANGE_TIMEOUT;
+    // The worker reads the new width before its next poll, and that poll, which
+    // must not empty the slot, is made on its thread and in its own time.
+    let deadline = std::time::Instant::now() + TIMEOUT;
     while source.retarget_widths().last() != Some(&NARROW) {
         assert!(
             std::time::Instant::now() < deadline,
@@ -352,7 +353,7 @@ fn a_switch_keeps_the_old_cloud_texture_until_the_new_one_lands() {
         );
         std::thread::sleep(Duration::from_millis(10));
     }
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    std::thread::sleep(POLL_FAILS_WITHIN);
 
     let report = harness.engine.memory_report().expect("a report");
     let sizes: Vec<(u32, u32)> = report

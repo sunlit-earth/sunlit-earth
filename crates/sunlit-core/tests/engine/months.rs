@@ -401,7 +401,7 @@ fn a_floor_made_resident_while_idle_draws_no_frame() {
     wait_for_every_floor(&harness, Some(&clock));
     harness.finish_a_tick();
     assert_eq!(
-        harness.drained_frame(Duration::ZERO),
+        harness.drained_frame(),
         None,
         "a frame was drawn while floors were made resident"
     );

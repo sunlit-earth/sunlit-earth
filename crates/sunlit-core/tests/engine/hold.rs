@@ -10,7 +10,6 @@ use sunlit_core::engine::excursion::{ExcursionCommand, ExcursionKind};
 use sunlit_core::engine::{EngineCommand, EngineEvent};
 use sunlit_core::scene::scene_time::SceneTime;
 
-use crate::display_change::NOTHING_HAPPENS_IN;
 use crate::groups::{Plain, plain};
 use crate::harness::{Harness, TIMEOUT, test_params};
 use crate::sinks::{RecordingSink, two_screens};
@@ -200,7 +199,7 @@ fn a_refresh_parked_behind_a_hold_is_dropped_when_the_auto_refresh_goes_off() {
     hold(group, false);
     group.advance(&group.clock, Duration::from_secs(1));
     group.settle();
-    std::thread::sleep(NOTHING_HAPPENS_IN);
+    group.finish_a_few_ticks();
     assert_eq!(
         group.sink.publications().len(),
         before,

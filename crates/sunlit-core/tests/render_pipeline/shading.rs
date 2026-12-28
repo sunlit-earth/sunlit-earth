@@ -4,11 +4,11 @@
 //! on the GPU via a compute shader, so these tests can never drift out of
 //! sync with the production shader code.
 
-mod common;
-
-use std::sync::{LazyLock, Mutex, PoisonError, mpsc};
+use std::sync::{LazyLock, mpsc};
 
 use wgpu::util::DeviceExt;
+
+use crate::common::{self, Turn};
 
 // ---------------------------------------------------------------------------
 // Rust-side structs matching the WGSL storage buffer layout.
@@ -85,8 +85,7 @@ fn test_main(@builtin(global_invocation_id) id: vec3<u32>) {
 ";
 
 // ---------------------------------------------------------------------------
-// Shared GPU context — created once, reused by all tests.
-// A Mutex serializes GPU submissions so parallel test threads don't crash.
+// The contexts, created once and reused by all tests.
 // ---------------------------------------------------------------------------
 
 struct BlendGpuContext {
@@ -100,7 +99,7 @@ fn create_blend_context(force_software: bool) -> BlendGpuContext {
 
     let wgsl_source = format!(
         "{}\n{}",
-        include_str!("../shaders/blend.wgsl"),
+        include_str!("../../shaders/blend.wgsl"),
         COMPUTE_HARNESS,
     );
     let shader = ctx
@@ -136,24 +135,18 @@ struct Gpus {
     software: Option<BlendGpuContext>,
 }
 
-/// Both contexts behind one lock, created one after the other inside it, so
-/// the suite never has two threads asking wgpu for an adapter or a device at
-/// once (on Linux that makes the GL backend's EGL `make_current` fail with
-/// `BadAccess`) and never dispatches to two devices at once.
-static GPUS: LazyLock<Mutex<Gpus>> = LazyLock::new(|| {
-    let primary = create_blend_context(false);
-    let software = common::software_adapter_available().then(|| create_blend_context(true));
-    Mutex::new(Gpus { primary, software })
+static GPUS: LazyLock<Gpus> = LazyLock::new(|| Gpus {
+    primary: create_blend_context(false),
+    software: common::software_adapter_available().then(|| create_blend_context(true)),
 });
+
+fn gpus() -> Turn<Gpus> {
+    common::take_turn(&GPUS)
+}
 
 // ---------------------------------------------------------------------------
 // GPU dispatch helper
 // ---------------------------------------------------------------------------
-
-fn run_on_gpu(cases: &[TestCase]) -> Vec<TestResult> {
-    let gpus = GPUS.lock().unwrap_or_else(PoisonError::into_inner);
-    dispatch(&gpus.primary, cases)
-}
 
 fn dispatch(gpu: &BlendGpuContext, cases: &[TestCase]) -> Vec<TestResult> {
     assert!(!cases.is_empty(), "need at least one test case");
@@ -326,9 +319,10 @@ const DARKENING_PAIRS: [([f32; 3], [f32; 3], &str); 2] = [
 
 #[test]
 fn luminance_rises_monotonically_through_the_terminator() {
+    let gpus = gpus();
     for (day, night, name) in DARKENING_PAIRS {
         let cases = sweep(day, night, STEPS, W, true, FLOOR, RAMP);
-        let results = run_on_gpu(&cases);
+        let results = dispatch(&gpus.primary, &cases);
 
         let lums: Vec<f32> = results.iter().map(|r| luminance(&r.color)).collect();
         for (i, w) in lums.windows(2).enumerate() {
@@ -344,6 +338,7 @@ fn luminance_rises_monotonically_through_the_terminator() {
 
 #[test]
 fn fully_lit_matches_day_color() {
+    let gpus = gpus();
     let pairs = [
         (OCEAN_DAY, OCEAN_NIGHT, "ocean"),
         (NYC_DAY, NYC_NIGHT, "NYC"),
@@ -352,7 +347,7 @@ fn fully_lit_matches_day_color() {
         .iter()
         .map(|&(day, night, _)| make_case(day, night, 1.0, W, true, FLOOR, RAMP))
         .collect();
-    let results = run_on_gpu(&cases);
+    let results = dispatch(&gpus.primary, &cases);
 
     for (result, (day, _, name)) in results.iter().zip(pairs) {
         for (ch, (&got, &expected)) in result.color.iter().zip(day.iter()).enumerate() {
@@ -366,6 +361,7 @@ fn fully_lit_matches_day_color() {
 
 #[test]
 fn fully_dark_matches_night_color() {
+    let gpus = gpus();
     let cases = vec![make_case(
         OCEAN_DAY,
         OCEAN_NIGHT,
@@ -375,7 +371,7 @@ fn fully_dark_matches_night_color() {
         FLOOR,
         RAMP,
     )];
-    let results = run_on_gpu(&cases);
+    let results = dispatch(&gpus.primary, &cases);
 
     for (ch, (&got, &expected)) in results[0].color.iter().zip(OCEAN_NIGHT.iter()).enumerate() {
         assert!(
@@ -387,13 +383,14 @@ fn fully_dark_matches_night_color() {
 
 #[test]
 fn diffuse_disabled_matches_pure_blend() {
+    let gpus = gpus();
     // With diffuse disabled, result should be simple day/night mix.
     // We compute the expected value on the CPU using the standard
     // smoothstep formula — this is NOT a mirror of the blend logic,
     // just the well-known smoothstep(t) = t²(3−2t) applied to the
     // trivial mix case.
     let cases = sweep(OCEAN_DAY, OCEAN_NIGHT, 100, W, false, FLOOR, RAMP);
-    let results = run_on_gpu(&cases);
+    let results = dispatch(&gpus.primary, &cases);
 
     for (i, r) in results.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
@@ -413,6 +410,7 @@ fn diffuse_disabled_matches_pure_blend() {
 
 #[test]
 fn city_lights_hold_the_lit_side_at_the_day_color() {
+    let gpus = gpus();
     // NYC is the fixture whose night texture is brighter than its day one, so
     // the clamp to min(night, day) is what the diffuse ramp runs into: every
     // sample past the terminator is the day color exactly, ramp or no ramp.
@@ -425,7 +423,7 @@ fn city_lights_hold_the_lit_side_at_the_day_color() {
                 .map(|&ndl| make_case(OCEAN_DAY, OCEAN_NIGHT, ndl, W, true, FLOOR, RAMP)),
         )
         .collect();
-    let results = run_on_gpu(&cases);
+    let results = dispatch(&gpus.primary, &cases);
 
     for (result, &ndl) in results.iter().zip(&lit) {
         for (ch, (&got, &expected)) in result.color.iter().zip(NYC_DAY.iter()).enumerate() {
@@ -450,6 +448,7 @@ fn city_lights_hold_the_lit_side_at_the_day_color() {
 
 #[test]
 fn never_below_min_across_color_range() {
+    let gpus = gpus();
     // The three named fixtures are in here as rows, so their own pairs are
     // among the combinations below.
     let days: &[[f32; 3]] = &[
@@ -482,7 +481,7 @@ fn never_below_min_across_color_range() {
         }
     }
 
-    let results = run_on_gpu(&cases);
+    let results = dispatch(&gpus.primary, &cases);
 
     for (i, r) in results.iter().enumerate() {
         let (day, night) = meta[i];
@@ -511,7 +510,7 @@ fn software_adapter_produces_correct_results() {
     // reason to stop checking the platforms that do have one, so the absence is
     // only tolerated on macOS: on Windows (WARP) and Linux (lavapipe) a missing
     // software adapter means the environment is broken and this fails.
-    let gpus = GPUS.lock().unwrap_or_else(PoisonError::into_inner);
+    let gpus = gpus();
     assert!(
         gpus.software.is_some() || cfg!(target_os = "macos"),
         "no software adapter: Windows has WARP and Linux has lavapipe, so this is a \

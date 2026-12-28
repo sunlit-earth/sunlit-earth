@@ -15,13 +15,12 @@
 //! A last case uploads one tile through the renderer's own tile upload into
 //! a BC7 array and reads both of its levels back, texel for texel.
 
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::LazyLock;
 
 use sunlit_core::assets::texture_loader::downsample_2x;
 
-mod support;
-
-use support::{MEAN_TOLERANCE, OUTLIER_FRACTION, OUTLIER_THRESHOLD, compare};
+use crate::common::{Turn, take_turn};
+use crate::support::{MEAN_TOLERANCE, OUTLIER_FRACTION, OUTLIER_THRESHOLD, compare};
 
 const FIXTURE_SIZE: u32 = 256;
 
@@ -117,12 +116,10 @@ struct Compressed {
     decoded: wgpu::Texture,
 }
 
-static GPU: LazyLock<Mutex<Bc7Gpu>> = LazyLock::new(|| Mutex::new(Bc7Gpu::new()));
+static GPU: LazyLock<Bc7Gpu> = LazyLock::new(Bc7Gpu::new);
 
-fn gpu() -> MutexGuard<'static, Bc7Gpu> {
-    let gpu = GPU
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+fn gpu() -> Turn<Bc7Gpu> {
+    let gpu = take_turn(&GPU);
     println!(
         "bc7 adapter: {}, TEXTURE_COMPRESSION_BC {}",
         gpu.adapter,

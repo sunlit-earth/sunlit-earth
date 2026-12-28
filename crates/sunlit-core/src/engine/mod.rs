@@ -940,22 +940,7 @@ impl Engine {
         }
 
         if let Some(cloud) = &mut self.cloud {
-            // A request the worker gave up because the layer went off is owed
-            // again, and goes out when it is switched back on.
-            cloud.set_enabled(self.params.clouds_enabled);
-            if cloud.take_abandoned() {
-                cloud.owed = true;
-            }
-            if cloud.schedule.due(now) {
-                cloud.owed = true;
-            }
-            // Retry on the next tick rather than waiting out another whole
-            // interval when the worker was still busy with the previous poll.
-            // While the layer is switched off a poll that falls due stays
-            // owed, so switching it on sends one at once.
-            if cloud.owed && self.params.clouds_enabled && cloud.request() {
-                cloud.owed = false;
-            }
+            cloud.tick(now, self.params.clouds_enabled);
         }
 
         // Live time keeps moving even when nothing else changes, so the

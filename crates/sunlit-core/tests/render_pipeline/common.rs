@@ -1,11 +1,9 @@
 //! Shared GPU test infrastructure for integration tests.
 //!
-//! Provides a reusable `GpuContext` with device/queue creation (with software
-//! fallback) and buffer readback helpers. Uses `LazyLock<Mutex<GpuContext>>`
-//! to share a single device across parallel test threads, avoiding the
-//! Windows crash from per-test device creation.
+//! Provides `GpuContext` with device/queue creation (with software fallback),
+//! the turn a case takes to use one, and buffer readback helpers.
 
-use std::sync::{LazyLock, Mutex, mpsc};
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError, mpsc};
 
 /// Shared GPU device and queue for integration tests.
 pub struct GpuContext {
@@ -13,7 +11,6 @@ pub struct GpuContext {
     pub queue: wgpu::Queue,
     /// Whether the adapter is a CPU, which the renderer samples the surface
     /// on without anisotropy.
-    #[allow(dead_code)]
     pub cpu_adapter: bool,
 }
 
@@ -23,7 +20,6 @@ pub struct GpuContext {
 /// as `no_fallback_backends: METAL`, so on macOS the honest answer is that
 /// there is nothing to ask for, and a test that needs one has to say so rather
 /// than fail.
-#[allow(dead_code)]
 pub fn software_adapter_available() -> bool {
     pollster::block_on(sunlit_core::wgpu_init::instance().request_adapter(
         &wgpu::RequestAdapterOptions {
@@ -89,12 +85,37 @@ pub fn create_gpu_context(force_software: bool) -> GpuContext {
     })
 }
 
-/// Global shared GPU context for tests (hardware preferred, software fallback).
-#[allow(dead_code)]
-pub static GPU: LazyLock<Mutex<GpuContext>> =
-    LazyLock::new(|| Mutex::new(create_gpu_context(false)));
+static TURN: Mutex<()> = Mutex::new(());
 
-#[allow(dead_code)]
+/// A shared context, and the turn to use it.
+///
+/// This target opens four devices, one for each of the renderer's cases and
+/// the BC7 ones and two for the shading ones, and one turn covers them all: no
+/// device is opened while another case draws, and no two are opened at once,
+/// both of which have crashed or failed in drivers this suite runs on. So a
+/// case takes its turn once and holds it to its end.
+pub(crate) struct Turn<T: 'static> {
+    context: &'static T,
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl<T> std::ops::Deref for Turn<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.context
+    }
+}
+
+/// Wait for this case's turn, then open `context` if no case has yet.
+pub(crate) fn take_turn<T>(context: &'static LazyLock<T>) -> Turn<T> {
+    let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    Turn {
+        context: LazyLock::force(context),
+        _turn: turn,
+    }
+}
+
 /// Read back a GPU buffer's contents as a `Vec<u8>`.
 pub fn read_buffer(
     device: &wgpu::Device,
@@ -131,13 +152,8 @@ pub fn read_buffer(
     data
 }
 
-#[allow(unused_imports)]
 pub use sunlit_core::renderer::read_texture_rgba8;
 
 /// The scratch-directory helper, shared with the library's own unit tests.
-///
-/// A target that wants only this and not the GPU context above can take the
-/// same file directly with `#[path = "../src/test_support.rs"] mod
-/// test_support;` rather than declaring `mod common`.
 #[path = "../../src/test_support.rs"]
 pub mod test_support;

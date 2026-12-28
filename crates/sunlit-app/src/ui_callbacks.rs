@@ -1,6 +1,9 @@
 //! UI callback registration and config-to-window bridge functions.
 
+use std::time::Duration;
+
 use slint::ComponentHandle;
+use tracing::info;
 
 use crate::camera_controls::{self, EaseField};
 use crate::displays;
@@ -22,6 +25,15 @@ use sunlit_core::scene::camera::{self, CameraParams, PRESETS};
 use sunlit_core::scene::datetime;
 use sunlit_core::scene::scene_time::SceneTime;
 use sunlit_core::scene::sky::{self, SkyState};
+
+/// How long the auto-refresh interval must sit still before it is written.
+///
+/// A drag is written when the handle is released, and the keyboard's arrows,
+/// Home and End release too. What has no release at all is the accessibility
+/// action a screen reader drives, which every Slint style routes straight to
+/// `changed`, so without this the value would reach the engine and never reach
+/// the disk.
+const AUTO_REFRESH_SAVE_DELAY: Duration = Duration::from_secs(1);
 
 /// A Slint index as a position in the list it selects from.
 ///
@@ -745,6 +757,81 @@ pub fn register_display_callbacks(
             anchor,
         });
         config::save_config(&read_config_from_window(&win, &engine));
+    });
+}
+
+/// Wire the auto-refresh controls to the engine's scheduler and the tray mark.
+///
+/// Two callbacks, because the interval slider reports every pixel of a drag:
+/// the schedule follows the handle, and the config file is written once, when
+/// the change is settled. A change that never settles because nothing released
+/// the handle is written by [`AUTO_REFRESH_SAVE_DELAY`]'s timer instead, since
+/// closing the window saves the geometry and not the settings.
+pub fn register_auto_refresh_callback(
+    window: &MainWindow,
+    link: &EngineLink,
+    config: &AppConfig,
+    tray: Option<std::rc::Rc<crate::TrayIcon>>,
+) {
+    let save_timer = std::rc::Rc::new(slint::Timer::default());
+
+    let window_weak = window.as_weak();
+    let engine = link.clone();
+    let prev_enabled = std::cell::Cell::new(config.auto_refresh_enabled);
+    let settled = std::rc::Rc::clone(&save_timer);
+    window.on_auto_refresh_changed(move || {
+        let Some(win) = window_weak.upgrade() else {
+            return;
+        };
+        let enabled = win.get_auto_refresh_enabled();
+        let was_enabled = prev_enabled.replace(enabled);
+
+        // Keep the tray's mark in step with the main window.
+        if let Some(tray) = tray.as_ref() {
+            crate::tray::follow_auto_refresh(tray, enabled);
+        }
+
+        send_auto_refresh(&engine, &win);
+
+        if enabled && !was_enabled {
+            info!("auto-refresh: immediate refresh on enable");
+            engine.push_params(&win);
+            engine.send(EngineCommand::RenderWallpaperNow);
+        }
+
+        // What this writes covers anything the timer below was still holding.
+        settled.stop();
+        config::save_config(&read_config_from_window(&win, &engine));
+    });
+
+    let window_weak = window.as_weak();
+    let engine = link.clone();
+    window.on_auto_refresh_interval_moved(move || {
+        let Some(win) = window_weak.upgrade() else {
+            return;
+        };
+        send_auto_refresh(&engine, &win);
+
+        let deferred_window = window_weak.clone();
+        let deferred_engine = engine.clone();
+        save_timer.start(
+            slint::TimerMode::SingleShot,
+            AUTO_REFRESH_SAVE_DELAY,
+            move || {
+                if let Some(win) = deferred_window.upgrade() {
+                    config::save_config(&read_config_from_window(&win, &deferred_engine));
+                }
+            },
+        );
+    });
+}
+
+/// Tell the engine what the auto-refresh controls now say.
+fn send_auto_refresh(engine: &EngineLink, window: &MainWindow) {
+    let interval_minutes = u64::from(slider_u32(window.get_auto_refresh_interval().max(1.0)));
+    engine.send(EngineCommand::SetAutoRefresh {
+        enabled: window.get_auto_refresh_enabled(),
+        interval: Duration::from_mins(interval_minutes),
     });
 }
 

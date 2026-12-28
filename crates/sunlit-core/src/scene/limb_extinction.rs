@@ -5,7 +5,7 @@
 //! out the far side, and how far the Sun's disk is still drawn where the path
 //! carries almost nothing. `limb_transmission_km` and `limb_disk_amplitude` in
 //! `sphere.wgsl` mirror the same two curves per fragment, and
-//! `tests/render_pipeline.rs` is what keeps the two spellings agreeing.
+//! `tests/render_pipeline/` is what keeps the two spellings agreeing.
 
 use glam::Vec3;
 

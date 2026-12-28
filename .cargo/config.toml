@@ -4,7 +4,7 @@
 # what makes the skip reasons and the memory figures visible.
 e2e = "test --test e2e -- --ignored --test-threads=1 --nocapture"
 # Unit tests and the `logic` targets: skips every other target in tests/
-# (engine, soak, golden, shading, render_pipeline, slint_ui) and doc tests. CI
+# (engine, soak, golden, render_pipeline, slint_ui) and doc tests. CI
 # runs everything. `--lib` would build sunlit-ui's harness although its manifest
 # says `test = false`, so that crate is left out by name.
 unit = "test --workspace --exclude sunlit-ui --lib --bins --test logic"

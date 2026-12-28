@@ -1,7 +1,7 @@
 //! Helpers shared by the library's own tests and by the integration targets.
 //!
 //! The library reaches it as a `#[cfg(test)]` module; the integration targets
-//! reach the same file through a `#[path]` attribute in `tests/common/mod.rs`,
+//! reach the same file through a `#[path]` attribute,
 //! so both sides name and clean up their scratch directories the same way.
 //! Nothing here may depend on crate internals, because in an integration target
 //! it is compiled outside the crate.

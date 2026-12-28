@@ -236,6 +236,10 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 24. **C4 changed calls in `engine/mod.rs`, `engine/publish.rs`, `tests/engine/harness.rs` and the app** from `layout::` to `framing::`, since `display` cannot re-export from `scene`.
 25. **The memory line after a publish is logged for every sink** (C4), the ones in tests included, because it moved from the system's sink to the engine.
 26. **The READMEs of the crates are kept current.** The maintainer clarified that the rule about permission is for the root `README.md`, and CLAUDE.md says so now.
+27. **G edited `renderer/uniforms.rs`** for the comparison with naga, which belongs in that file's test module.
+28. **The renderer makes its pipelines before the grid, the bind groups and the targets** (G). `PassSetup` is what `create_renderer` and the tests both build from. The golden suite sees no difference.
+29. **G's engine target gains less than the review expected**: about 5 s of 73 with eight seats, and 12 and 22 s of about 262 with one, where the review estimated 32. Two new cases cost about 5 s of it.
+30. **The three minor findings on G go to C3**, which owns the same files next.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -252,6 +256,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | C1 | 2 | 0 | 4 | Two fixed (a simpler rule for generations without a record, the cap on failed ones) and read by the orchestrator. Two declined, see below |
 | C2 | 1 | 0 | 0 | 27 modules moved, 837 test names on Windows and 835 in WSL unchanged, token streams equal |
 | C4 | 1 | 0 | 2 | A stale comment and an unrecorded departure, both settled at the merge. The four platform modules also compiled as a crate of their own for all three systems |
+| G | 1 | 0 | 3 | A five minute limit that delays ordinary failures, a rule of the cloud retry no case covers, three fields public without need. All go to C3. 17 mutations by the implementer and 7 of 8 by the validator caught |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 Platform checks of `refactor/quality`:

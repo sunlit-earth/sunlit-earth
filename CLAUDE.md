@@ -33,7 +33,7 @@ Public beta, with breaking changes still expected. Every release ships Windows (
 cargo build                        # debug; --release for LTO and stripped
 cargo test                         # everything in the workspace
 cargo unit                         # unit tests and the `logic` targets: no other target, no doc tests
-cargo test --test engine           # one target; also logic, soak, golden, shading, render_pipeline, bc7, slint_ui
+cargo test --test engine           # one target; also logic, soak, golden, render_pipeline, slint_ui
 cargo clippy --all-targets         # pedantic on; not run in CI, so it is on you
 cargo fmt --check                  # CI gate
 cargo app                          # the app; --software-rendering, --quality <tier>, --texture-resolution <w>
@@ -147,8 +147,8 @@ docs/                 see the table above
 - `unsafe_code = "deny"` workspace-wide. FFI call sites carry a scoped `#[allow(unsafe_code)]` and a `// SAFETY:` comment; follow that pattern for any new FFI.
 - Slint is `~1.19` with no wgpu feature.
 - One wgpu instance per process, ever: `wgpu_init::instance()`, enforced by `clippy.toml`'s `disallowed-methods`. Dropping the last instance `dlclose`s the Vulkan loader under Mesa's TLS destructors and kills the next thread to exit.
-- One GPU device is made at a time in tests: shader tests share a `LazyLock<Mutex<GpuContext>>`, the soak target holds `GPU_SERIAL` for the lifetime of its engine, and the golden target serializes on its own shared `EngineHandle` mutex. The engine target runs up to eight engines side by side, and one on macOS: a case takes `gpu()` or `shared_gpu()` first, and every engine starts through `harness::start_engine`.
-- WGSL `vec3<f32>` is 16-byte aligned: every `[f32; 3]` in `Uniforms` is followed by `_pad: f32`. `uniforms.rs` declares the block once as a list of Rust type and WGSL type, asserts the struct size at compile time, and has unit tests that parse `sphere.wgsl` and compare the two field lists name for name and offset for offset, so a field added on one side alone fails, a field appended into the trailing padding included.
+- One GPU device is made at a time in tests: a case of the `render_pipeline` target takes that target's one turn (`common::take_turn`) and holds it to its end, the soak target holds `GPU_SERIAL` for the lifetime of its engine, and the golden target serializes on its own shared `EngineHandle` mutex. The engine target runs up to eight engines side by side, and one on macOS: a case takes `gpu()` or `shared_gpu()` first, and every engine starts through `harness::start_engine`.
+- WGSL `vec3<f32>` is 16-byte aligned: every `[f32; 3]` in `Uniforms` is followed by `_pad: f32`. `uniforms.rs` declares the block once as a list of Rust type and WGSL type, asserts the struct size at compile time, and has a unit test that compares it with the block naga reads from the shader, name for name, type for type and offset for offset, so a field added on one side alone fails, a field appended into the trailing padding included.
 - The preview renders at the panel's physical size, capped in width by the quality tier; the window sends a new size only once it has settled. It is framed for the anchor screen, the screen's rectangle as tall as the frame, and every export is framed as a screen of its size. Zoom is normalized 0 to 1 through `zoom_to_distance` / `distance_to_zoom` in `scene/camera.rs`.
 - Every `SUNLIT_EARTH_*` variable that carries a value goes through `sunlit_core::env_override`, which treats blank as unset. The xtask and the e2e harness read theirs directly under the same rule. The tables are in `docs/architecture.md` under "Environment knobs".
 - Changing an `AppConfig` default that existing users should follow, renaming a key or changing its type takes a step in `config/migrate.rs`, with `change_default` or `override_value` for a default; `docs/architecture.md` has the rule.

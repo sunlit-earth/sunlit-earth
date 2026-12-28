@@ -221,8 +221,4 @@ pub fn canvas_framing(settings: Framing, anchor: Rect, canvas: Rect) -> OutputFr
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "the fabricated screen sizes in these tests are small integers"
-)]
 mod tests;

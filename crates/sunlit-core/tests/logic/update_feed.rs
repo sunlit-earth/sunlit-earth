@@ -1,6 +1,8 @@
-use super::*;
+use semver::Version;
+use serde_json::Value;
+use sunlit_core::update::feed::*;
 
-const FIXTURE: &str = include_str!("../../../tests/fixtures/update_feed_v1.json");
+const FIXTURE: &str = include_str!("../fixtures/update_feed_v1.json");
 
 fn version(text: &str) -> Version {
     Version::parse(text).unwrap()

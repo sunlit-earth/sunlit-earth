@@ -183,6 +183,3 @@ pub fn asset_key(os: &str, arch: &str, bundled: bool) -> Option<String> {
         _ => None,
     }
 }
-
-#[cfg(test)]
-mod tests;

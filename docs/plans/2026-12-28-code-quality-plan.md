@@ -244,6 +244,8 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 32. **`OutputParams::framed` is gone** (C3). `OutputFraming::applied_to` moved to `params.rs` and is the only way to an `OutputParams`, inside the crate as well. That cut the last cycle, which C4's `scene/framing.rs` had brought in.
 33. **`memory::record_metrics_sample` takes the resolution besides the budget** (C3), so that its warning keeps its fields.
 34. **The e2e run after wave 3 is split.** The Linux and the Windows guest passed on 466b5d27, which has C4. C3 is covered by the runs in both guests after P.
+35. **`notify` and `test_support` moved to `sunlit-platform` as well** (P). `display::watch` needs the first, and the tests of both crates the second, of which the texture fixtures stay in core.
+36. **P's move commit carries the wiring** that makes it compile, so that every commit builds. There is no `logic` target in the new crate, since P wrote no test for one.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -262,6 +264,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | C4 | 1 | 0 | 2 | A stale comment and an unrecorded departure, both settled at the merge. The four platform modules also compiled as a crate of their own for all three systems |
 | G | 1 | 0 | 3 | A five minute limit that delays ordinary failures, a rule of the cloud retry no case covers, three fields public without need. All go to C3. 17 mutations by the implementer and 7 of 8 by the validator caught |
 | C3 | 1 | 0 | 1 | Three shader files without a header, added at the merge. The three findings on G are settled. 3249 Rust items and all shader items identical, no cycle left in the core |
+| P | 1 | 0 | 1 | A sentence in `docs/testing.md`, fixed at the merge. 2323 test names on Windows unchanged, one copy of the crate per binary, user state still refused in every unclaimed process. A core edit rebuilds as before (20.0 and 20.2 s on a busy desktop), a platform edit in 23.0 s instead of 21.1 |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 Platform checks of `refactor/quality`:
@@ -282,4 +285,5 @@ Platform checks of `refactor/quality`:
 
 ## Open items
 
-None yet.
+- The crate list in the root `README.md` names neither `sunlit-ui` nor `sunlit-platform`. That file needs the maintainer's permission.
+- Clippy on macOS reports 13 pedantic lints in `display/macos.rs` and `wallpaper/macos.rs`. They are older than this work, and no gate runs clippy there.

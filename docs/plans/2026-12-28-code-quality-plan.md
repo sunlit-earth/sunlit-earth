@@ -232,6 +232,9 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 20. **Rendering is a component of the settings panel too** (A2), with its lists and callbacks instead of a settings struct.
 21. **The split commits of A2 are not pure moves.** They carry imports, visibility, paths, and two small functions, `auto_refresh::follow_window` and `eclipse::show_year`, that hold lines moved out of others.
 22. **C4 starts before G is merged.** It needs C2 and shares no file with G except `mod` and `use` lines in `engine/`, which wait for G's merge.
+23. **`desktop::probe` asks `user_state` for the data folder itself** (C4) rather than being handed the wallpaper directory. `user_state` goes to the same crate in P, so nothing is gained by passing it in. Asking no longer creates the directory.
+24. **C4 changed calls in `engine/mod.rs`, `engine/publish.rs`, `tests/engine/harness.rs` and the app** from `layout::` to `framing::`, since `display` cannot re-export from `scene`.
+25. **The memory line after a publish is logged for every sink** (C4), the ones in tests included, because it moved from the system's sink to the engine.
 7. **`vm purge <image> --image` also takes a build cache an older version left** (X1). Without `--cache` no narrowed purge would reach it. `vm status` still counts it.
 8. **`BUILD_INFO_VERSION` is 4** (X1), because the record of a build lost its `cache` field.
 9. **Some xtask test modules under 200 lines moved as well** (X1): short second modules of files whose first one moved, and `provider/mod.rs` with 199 lines.
@@ -247,6 +250,7 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 | C1 | 1 | 1 | 1 | The sweep missed screens that XFCE paints while they are unplugged, and a clock set back. Both fixed |
 | C1 | 2 | 0 | 4 | Two fixed (a simpler rule for generations without a record, the cap on failed ones) and read by the orchestrator. Two declined, see below |
 | C2 | 1 | 0 | 0 | 27 modules moved, 837 test names on Windows and 835 in WSL unchanged, token streams equal |
+| C4 | 1 | 0 | 2 | A stale comment and an unrecorded departure, both settled at the merge. The four platform modules also compiled as a crate of their own for all three systems |
 | X2 | 1 | 0 | 5 | A gap in the import guard and four comments, fixed at the merge. All 703 tests, 61 generated scripts and `e2e::job_script` unchanged |
 
 ## Declined findings

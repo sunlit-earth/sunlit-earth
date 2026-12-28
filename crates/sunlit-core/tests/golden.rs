@@ -847,7 +847,7 @@ fn golden_panorama_at_a_narrow_sky() {
 /// The same sky at a width only a spanned canvas derives.
 ///
 /// The slider's widest sky is 183 degrees across a 16:9 screen;
-/// `display::layout::SKY_FOV_MAX` is 330, and a canvas six screens wide asks
+/// `scene::sky_lens::SKY_FOV_MAX` is 330, and a canvas six screens wide asks
 /// for about 300. Nothing above 180 had a reference before
 /// this case, and three things behave differently out there: star sprites carry
 /// the conformal `(1 + r * r)` factor and magnify hard toward the corners, the

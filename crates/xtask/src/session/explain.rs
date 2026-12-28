@@ -180,7 +180,7 @@ fn guest_memory(image: Image) -> String {
 /// enhanced session is RDP and carries one.
 ///
 /// The not-handed-over case ends in the same
-/// [`CREDENTIAL_DIALOG_CAVEAT`](crate::provider::hyperv::CREDENTIAL_DIALOG_CAVEAT)
+/// [`CREDENTIAL_DIALOG_CAVEAT`](crate::provider::hyperv::screen::CREDENTIAL_DIALOG_CAVEAT)
 /// `vm view` prints, from the same constant: the two texts describe the same
 /// console for the same guests, so "nothing to type" needs its exception in both
 /// places or in neither.
@@ -209,7 +209,7 @@ fn view_note(console: ProviderKind, image: Image, enhanced_session: bool) -> Str
              are what turn that on.\n\n\
              A basic session carries no clipboard, so text and files go in over \
              `vm ssh` and scp.\n\n{}",
-            crate::provider::hyperv::CREDENTIAL_DIALOG_CAVEAT
+            crate::provider::hyperv::screen::CREDENTIAL_DIALOG_CAVEAT
         ),
         _ => "\n\nThe console carries no clipboard integration, so text and \
              files go in over `vm ssh` and scp."

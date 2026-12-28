@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use crate::commands::build_image;
 use crate::commands::build_watch::{Action, Guest, Sample, Trend, report};
 use crate::guest::ssh::{self, SshTarget};
-use crate::provider::hyperv;
+use crate::provider::hyperv::{self, screen, scripts};
 use crate::provider::target::{HostOs, Image, ProviderKind};
 use crate::runner::{Runner, powershell, ps_quote};
 use crate::session;
@@ -193,7 +193,7 @@ pub fn create_script(
         cpus = cpus,
         // An install is watched as often as a running guest is, and what there
         // is to watch is Setup's own progress, so it gets the same console.
-        video = hyperv::video_script(name, console),
+        video = screen::video_script(name, console),
     )
 }
 
@@ -207,7 +207,7 @@ pub fn create_script(
 /// entry is Setup's own boot manager, and its appearance is the assumption
 /// holding.
 pub fn probe_script(name: &str) -> String {
-    hyperv::query_script(
+    scripts::query_script(
         name,
         "if ($vm) {\n  \
          Write-Output \"STATE=$($vm.State)\"\n  \
@@ -231,7 +231,7 @@ pub fn probe_script(name: &str) -> String {
 /// act on a VM that is not off, because removing a running one would leave the
 /// disk mid-write.
 pub fn remove_keeping_disk_script(name: &str) -> String {
-    hyperv::query_script(
+    scripts::query_script(
         name,
         &format!(
             "if ($vm) {{\n  \
@@ -270,7 +270,7 @@ pub fn finalize_command(destination: &str) -> String {
 pub struct Probe {
     /// Whether the script ran to the end. Without this, a VM that is gone and a
     /// hypervisor that stopped answering look the same, which is the
-    /// distinction [`hyperv::QUERY_OK`] exists for.
+    /// distinction [`scripts::QUERY_OK`] exists for.
     pub answered: bool,
     /// `Get-VM`'s own word for the state, or `None` if there is no such VM.
     pub state: Option<String>,
@@ -282,10 +282,10 @@ pub struct Probe {
 impl Probe {
     pub fn parse(stdout: &str) -> Self {
         Self {
-            answered: hyperv::answered(stdout),
-            state: hyperv::parse_state(stdout),
+            answered: scripts::answered(stdout),
+            state: scripts::parse_state(stdout),
             boot: util::marker(stdout, "BOOT="),
-            addresses: hyperv::parse_addresses(stdout),
+            addresses: scripts::parse_addresses(stdout),
         }
     }
 
@@ -444,8 +444,8 @@ pub enum Presence {
 /// (departure 35).
 pub fn presence_of(answer: &Result<String, String>) -> Presence {
     match answer {
-        Ok(stdout) if hyperv::answered(stdout) => {
-            if hyperv::parse_state(stdout).is_some() {
+        Ok(stdout) if scripts::answered(stdout) => {
+            if scripts::parse_state(stdout).is_some() {
                 Presence::Registered
             } else {
                 Presence::Gone
@@ -460,7 +460,7 @@ pub fn presence_of(answer: &Result<String, String>) -> Presence {
 
 /// Ask the hypervisor whether the build VM is there.
 fn presence(runner: &dyn Runner, name: &str) -> Presence {
-    presence_of(&run_script(runner, &hyperv::state_script(name)))
+    presence_of(&run_script(runner, &scripts::state_script(name)))
 }
 
 /// What is still there and how to get at it, for every failure from the moment
@@ -702,8 +702,8 @@ fn install_windows(
     // gone, so its success alone does not prove this one is. The marker is what
     // makes "no such VM" an answer rather than a failed query, which is the
     // distinction that ended the first live build here.
-    let after = run_script(runner, &hyperv::state_script(&state.vm_name))?;
-    if !hyperv::answered(&after) || hyperv::parse_state(&after).is_some() {
+    let after = run_script(runner, &scripts::state_script(&state.vm_name))?;
+    if !scripts::answered(&after) || scripts::parse_state(&after).is_some() {
         return Err(format!(
             "{} may still be registered after Remove-VM, so its disk cannot be \
              moved out from under it. Hyper-V said: {}",
@@ -780,7 +780,7 @@ fn watch_install(
                     }
                 }
 
-                if !addressed && let Some(address) = hyperv::first_usable_ipv4(&probe.addresses) {
+                if !addressed && let Some(address) = scripts::first_usable_ipv4(&probe.addresses) {
                     addressed = true;
                     state.ssh_host.clone_from(&address);
                     session::write_state(store, image, state)?;
@@ -990,7 +990,7 @@ pub fn shut_down(runner: &dyn Runner, store: &Store, state: &RunState) -> Result
     let started = Instant::now();
     let mut failures = 0;
     loop {
-        let reading = match run_script(runner, &hyperv::state_script(&state.vm_name)) {
+        let reading = match run_script(runner, &scripts::state_script(&state.vm_name)) {
             Ok(stdout) => shutting(&stdout),
             Err(e) => {
                 report("progress", &format!("cannot read the VM ({e})"));

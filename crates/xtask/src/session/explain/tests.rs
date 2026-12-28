@@ -138,7 +138,7 @@ fn a_windows_guest_under_qemu_is_described_as_the_vnc_console_it_has() {
     assert!(!text.contains("basic session"), "{text}");
     assert!(!text.contains("enhanced session"), "{text}");
     assert!(
-        !text.contains(crate::provider::hyperv::CREDENTIAL_DIALOG_CAVEAT),
+        !text.contains(crate::provider::hyperv::screen::CREDENTIAL_DIALOG_CAVEAT),
         "{text}"
     );
     assert!(text.contains("no clipboard integration"), "{text}");
@@ -260,7 +260,7 @@ fn a_guest_that_was_left_as_it_stood_promises_neither_shortcuts_nor_a_session() 
 /// two commands describe differently.
 #[test]
 fn every_text_about_a_guest_that_offers_no_enhanced_session_carries_the_same_caveat() {
-    let caveat = crate::provider::hyperv::CREDENTIAL_DIALOG_CAVEAT;
+    let caveat = crate::provider::hyperv::screen::CREDENTIAL_DIALOG_CAVEAT;
     for prepared in [
         bare(ProviderKind::HyperV, Staging::Skipped),
         prepared(ProviderKind::HyperV, Staging::Done, false),
@@ -268,7 +268,7 @@ fn every_text_about_a_guest_that_offers_no_enhanced_session_carries_the_same_cav
         let text = lifecycle_explainer(Image::Windows, prepared);
         assert!(text.contains(caveat), "{text}");
     }
-    assert!(crate::provider::hyperv::view_note(Target::Windows, false).contains(caveat));
+    assert!(crate::provider::hyperv::screen::view_note(Target::Windows, false).contains(caveat));
 
     // A guest that was handed over expects the dialog and can answer it, so
     // the caveat would contradict the advice it is printed beside.
@@ -277,7 +277,7 @@ fn every_text_about_a_guest_that_offers_no_enhanced_session_carries_the_same_cav
         prepared(ProviderKind::HyperV, Staging::Done, true),
     );
     assert!(!handed_over.contains(caveat), "{handed_over}");
-    assert!(!crate::provider::hyperv::view_note(Target::Windows, true).contains(caveat));
+    assert!(!crate::provider::hyperv::screen::view_note(Target::Windows, true).contains(caveat));
     // And a Linux guest has no vmconnect dialog to be surprised by.
     assert!(
         !lifecycle_explainer(
@@ -378,7 +378,7 @@ fn a_builders_closing_text_drops_every_part_of_a_desktop_guests_that_is_not_true
         assert!(!text.contains("basic session"), "{text}");
         assert!(!text.contains("clipboard"), "{text}");
         assert!(
-            !text.contains(crate::provider::hyperv::CREDENTIAL_DIALOG_CAVEAT),
+            !text.contains(crate::provider::hyperv::screen::CREDENTIAL_DIALOG_CAVEAT),
             "{text}"
         );
         // And no run in it to be told not to click during.

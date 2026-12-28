@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use crate::commands::{build_hyperv, build_image};
 use crate::guest::toolchain::Toolchain;
+use crate::provider::hyperv::scripts;
 use crate::provider::target::{HostOs, Image, ProviderKind, Target};
 use crate::provider::{self, Provider, hyperv, qemu};
 use crate::runner::{Cmd, Runner};
@@ -280,11 +281,11 @@ fn create_child(
     match backing.provider {
         ProviderKind::HyperV => {
             // A leftover VM of ours would hold the child open.
-            let _ = build_hyperv::run_script(runner, &hyperv::destroy_script(&state.vm_name));
+            let _ = build_hyperv::run_script(runner, &scripts::destroy_script(&state.vm_name));
             let console = hyperv::HypervProvider::new(runner, store, host).console_size();
             build_hyperv::run_script(
                 runner,
-                &hyperv::create_script(
+                &scripts::create_script(
                     &state.vm_name,
                     &backing.disk.to_string_lossy(),
                     &staged.to_string_lossy(),
@@ -386,8 +387,8 @@ fn shut_down(
             )?;
             // Confirmed rather than assumed: the script tolerates a VM that is
             // already gone, so its success alone does not prove this one is.
-            let after = build_hyperv::run_script(runner, &hyperv::state_script(&state.vm_name))?;
-            if !hyperv::answered(&after) || hyperv::parse_state(&after).is_some() {
+            let after = build_hyperv::run_script(runner, &scripts::state_script(&state.vm_name))?;
+            if !scripts::answered(&after) || scripts::parse_state(&after).is_some() {
                 return Err(format!(
                     "{} may still be registered after Remove-VM, so its disk cannot \
                      be moved out from under it. Hyper-V said: {}",

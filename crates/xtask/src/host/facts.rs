@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use crate::provider::hyperv::{SWITCH_DHCP_PROBE, SwitchDhcp};
+use crate::provider::hyperv::dhcp::{SWITCH_DHCP_PROBE, SwitchDhcp};
 use crate::provider::target::HostOs;
 use crate::runner::{Cmd, Runner, powershell, ps_quote};
 

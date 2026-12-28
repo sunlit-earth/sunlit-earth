@@ -7,6 +7,7 @@
 
 mod frame;
 mod gpu_setup;
+mod page_table;
 mod render_pass;
 pub mod residency;
 mod slots;

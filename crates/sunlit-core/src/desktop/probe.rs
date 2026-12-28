@@ -97,7 +97,7 @@ impl Session for LiveSession {
     }
 
     fn wallpaper_dir(&self) -> Option<PathBuf> {
-        crate::wallpaper::wallpaper_dir().ok()
+        crate::user_state::data_dir()
     }
 
     fn portal(&self) -> Option<PortalFacts> {
@@ -366,4 +366,18 @@ pub(crate) fn own_processes() -> Vec<Process> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn asking_for_the_wallpaper_directory_does_not_create_it() {
+        let scratch = crate::test_support::ScratchDir::new("probe_wallpaper_dir");
+        let absent = scratch.join("absent");
+        let _guard = crate::user_state::scratch_for_this_thread(&absent);
+        assert_eq!(LiveSession::new().wallpaper_dir(), Some(absent.clone()));
+        assert!(!absent.exists());
+    }
 }

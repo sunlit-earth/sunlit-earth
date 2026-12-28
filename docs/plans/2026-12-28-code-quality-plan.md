@@ -214,7 +214,15 @@ Rollback is per job: each is one merge commit on `refactor/quality`.
 ## Departures
 
 1. **Pushes and CI runs need no separate approval.** At kickoff the maintainer allowed pushing `refactor/quality` and running CI jobs on it whenever a gate needs one, and asked for a draft pull request from the start. The approvals in the gate table for waves 3 and 4 are thereby given. Job branches are not pushed.
+2. **`cargo unit` excludes `sunlit-ui` by name** (B). `--lib` builds a library's test harness even where the manifest says `test = false`, which cost 32.6 s of compiling for no test.
+3. **`macos-build.yml` runs `cargo unit --locked` in its unit test step** (B), so that it covers the `logic` targets.
 
 ## Validation record
 
-None yet.
+| Job | Round | Major | Minor | Outcome |
+|---|---|---|---|---|
+| B | 1 | 0 | 2 | Both documentation, fixed at the merge. Cold build 271 s before, 209 and 208 s after; core edit 9.6 to 9.7 s |
+
+## Open items
+
+- `crates/sunlit-core/README.md` and `crates/sunlit-app/README.md` still show `cargo test -p`. README files are edited only with the maintainer's permission.

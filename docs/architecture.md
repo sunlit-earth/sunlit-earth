@@ -437,4 +437,4 @@ The e2e harness and the xtask read seven more. They do not go through `env_overr
 - The grid is a procedural cube read through the surface sampler: trilinear, anisotropy 8 on a GPU and 1 on a CPU adapter. The Moon, Milky Way and clouds use a 16x sampler.
 - WGSL `vec3<f32>` has 16-byte alignment, so `#[repr(C)]` structs need an explicit `_pad: f32` after every `[f32; 3]` field. `uniforms.rs` has a compile-time size assertion. It also declares the block once, as a list of Rust type and WGSL type, and its unit tests read `sphere.wgsl` and compare the two field lists name for name and offset for offset.
 - LF line endings globally.
-- `[profile.dev.package."*"]` builds dependencies at `opt-level = 2` with no debug info even in debug builds, which is what makes the GPU and math crates usable in a debug run.
+- `[profile.dev.package."*"]` builds dependencies at `opt-level = 2` with no debug info even in debug builds, which is what makes the GPU and math crates usable in a debug run. `[profile.dev.package]` turns that off by name for expensive proc macros and build tools, as [building.md](building.md) explains.

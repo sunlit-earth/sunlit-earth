@@ -1,0 +1,169 @@
+// The settings behind the Advanced section, one struct per group, nested the
+// way the panel nests its subsections. The nesting is the one statement of
+// which setting belongs where: a subsection's heading and a group's header
+// compare and reset the struct they stand for, so a field added to a struct
+// is covered by both with no further edit.
+export struct CameraPositionSettings {
+    longitude: float,
+    latitude: float,
+    zoom: float,
+    sun-fixed: bool,
+    solar-time: float,
+    eclipse-follow: bool,
+}
+
+export struct CameraOrientationSettings {
+    tilt: float,
+    yaw: float,
+    pitch: float,
+}
+
+export struct FramingSettings {
+    fov: float,
+    offset-x: float,
+    offset-y: float,
+}
+
+// The time setting: live time, or the instant `instant` names in RFC 3339 in
+// UTC, which is what the setting is. The three below show that instant in the
+// displayed zone; Rust writes them from it, and an edit of one goes back to
+// Rust through `datetime-edited`, which writes the instant.
+export struct DateTimeSettings {
+    use-custom: bool,
+    instant: string,
+    hour: float,
+    day-of-year: float,
+    year: int,
+}
+
+export struct HazeSettings {
+    equator: float,
+    pole: float,
+    latitude: float,
+    band: float,
+}
+
+export struct CloudCoverSettings {
+    floor: float,
+    gamma: float,
+}
+
+export struct CloudSettings {
+    enabled: bool,
+    opacity: float,
+    opacity-night: float,
+    night-brightness: float,
+    haze: HazeSettings,
+    land: CloudCoverSettings,
+    ocean: CloudCoverSettings,
+}
+
+export struct SkySettings {
+    fov: float,
+    milky-way: float,
+}
+
+export struct SunSettings {
+    glow: float,
+    rays: float,
+    size: float,
+    halo-radius: float,
+    flare: float,
+    horizon-boost: float,
+    horizon-reach: float,
+    horizon-depth: float,
+    reddening: float,
+    refraction: float,
+}
+
+export struct MoonSettings {
+    brightness: float,
+    size: float,
+    earthshine: float,
+}
+
+export struct EclipseSettings {
+    shadow: float,
+    umbra: float,
+    reach: float,
+    falloff: float,
+}
+
+export struct StarSettings {
+    intensity: float,
+    size: float,
+    glow-strength: float,
+    glow-radius: float,
+    contrast: float,
+    mag-limit: float,
+}
+
+export struct CelestialSettings {
+    sky: SkySettings,
+    sun: SunSettings,
+    moon: MoonSettings,
+    eclipse: EclipseSettings,
+    stars: StarSettings,
+}
+
+export struct RayleighSettings {
+    intensity: float,
+    sharpness: float,
+    haze: float,
+}
+
+export struct SunriseBandSettings {
+    glow: float,
+    width: float,
+}
+
+export struct NightglowSettings {
+    intensity: float,
+    balance: float,
+    falloff: float,
+}
+
+export struct AtmosphereSettings {
+    enabled: bool,
+    rayleigh: RayleighSettings,
+    sunrise: SunriseBandSettings,
+    nightglow: NightglowSettings,
+}
+
+export struct LightingSettings {
+    terminator-width: float,
+    diffuse-shading: bool,
+    diffuse-floor: float,
+    diffuse-ramp: float,
+    spec-shininess: float,
+    spec-intensity: float,
+    fresnel-mix: float,
+    fresnel-exp: float,
+}
+
+// `gamma` is the slider's position on the curve rather than the gamma itself,
+// which `day-gamma-value` and `night-gamma-value` carry. `ocean` is the color
+// open water takes before the gamma and the saturation act on it.
+export struct TextureColorSettings {
+    ocean: color,
+    gamma: float,
+    saturation: float,
+}
+
+export struct ColorCorrectionSettings {
+    day: TextureColorSettings,
+    night: TextureColorSettings,
+}
+
+// Every group at once, which is the shape of `defaults`.
+export struct SceneSettings {
+    camera-position: CameraPositionSettings,
+    camera-orientation: CameraOrientationSettings,
+    framing: FramingSettings,
+    datetime: DateTimeSettings,
+    clouds: CloudSettings,
+    celestial: CelestialSettings,
+    atmosphere: AtmosphereSettings,
+    lighting: LightingSettings,
+    color-correction: ColorCorrectionSettings,
+}

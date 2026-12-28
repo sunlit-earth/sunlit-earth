@@ -1,0 +1,200 @@
+import { SettingRow, SettingCheck, SettingHeading, SettingGroup } from "../widgets.slint";
+import { CloudSettings } from "../settings.slint";
+
+export component CloudsGroup inherits SettingGroup {
+    in-out property <CloudSettings> settings;
+    in property <CloudSettings> defaults;
+    callback edited();
+
+    title: "Clouds";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingCheck {
+            text: "Show clouds";
+            hint: "Master switch for the cloud layer. While it is off, no new download or decode starts.";
+            checked <=> root.settings.enabled;
+            toggled => { root.edited(); }
+        }
+
+        if root.settings.enabled :
+        VerticalLayout {
+            spacing: 4px;
+
+            cloud-opacity-slider := SettingRow {
+                label: "Day opacity";
+                hint: "How strongly the cloud layer covers the sunlit surface underneath it.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.opacity;
+                default-value: root.defaults.opacity;
+                value-text: round(root.settings.opacity * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-opacity-night-slider := SettingRow {
+                label: "Night opacity";
+                hint: "How strongly the cloud layer covers the night surface, where the city lights under it are far brighter than the cloud itself. At the top of the range nothing shines through.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.opacity-night;
+                default-value: root.defaults.opacity-night;
+                value-text: round(root.settings.opacity-night * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-night-slider := SettingRow {
+                label: "Night brightness";
+                hint: "How bright a cloud is on the night hemisphere, where the real light is far too faint to draw at this exposure.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 0.6;
+                value <=> root.settings.night-brightness;
+                default-value: root.defaults.night-brightness;
+                value-text: round(root.settings.night-brightness * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            SettingHeading {
+                text: "Haze removal";
+                modified: root.settings.haze != root.defaults.haze;
+                reset => {
+                    root.settings.haze = root.defaults.haze;
+                    root.edited();
+                }
+            }
+
+            cloud-haze-equator-slider := SettingRow {
+                label: "Toward the equator";
+                hint: "How much of the grey veil cold clear ground leaves in the source image is taken off, estimated from the map itself region by region. Up to 100% that share of the veil goes; beyond it, also the part of it brighter than the estimate trusts, which is mostly polar ground.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 2.0;
+                value <=> root.settings.haze.equator;
+                default-value: root.defaults.haze.equator;
+                value-text: round(root.settings.haze.equator * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-haze-pole-slider := SettingRow {
+                label: "Toward the poles";
+                hint: "The same, poleward of the switch latitude, where cold ground leaves the most veil.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 2.0;
+                value <=> root.settings.haze.pole;
+                default-value: root.defaults.haze.pole;
+                value-text: round(root.settings.haze.pole * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-haze-latitude-slider := SettingRow {
+                label: "Switch latitude";
+                hint: "Where the haze removal changes from its value toward the equator to its value toward the poles, at the middle of the blend.";
+                indent: 8px;
+                minimum: 20.0;
+                maximum: 80.0;
+                value <=> root.settings.haze.latitude;
+                default-value: root.defaults.haze.latitude;
+                value-text: round(root.settings.haze.latitude) + "°";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-haze-band-slider := SettingRow {
+                label: "Blend width";
+                hint: "How many degrees of latitude the change from one haze removal to the other is spread over, centered on the switch latitude.";
+                indent: 8px;
+                minimum: 5.0;
+                maximum: 90.0;
+                value <=> root.settings.haze.band;
+                default-value: root.defaults.haze.band;
+                value-text: round(root.settings.haze.band) + "°";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            SettingHeading {
+                text: "Land";
+                modified: root.settings.land != root.defaults.land;
+                reset => {
+                    root.settings.land = root.defaults.land;
+                    root.edited();
+                }
+            }
+
+            cloud-floor-land-slider := SettingRow {
+                label: "Floor";
+                hint: "Brightness below which what is left of a cloud pixel after the haze removal counts as clear sky.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 0.5;
+                value <=> root.settings.land.floor;
+                default-value: root.defaults.land.floor;
+                value-text: round(root.settings.land.floor * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-gamma-land-slider := SettingRow {
+                label: "Gamma";
+                hint: "Contrast curve of the cloud layer: below one keeps only the dense tops, above one lifts the thin cloud.";
+                indent: 8px;
+                minimum: 0.1;
+                maximum: 2.0;
+                value <=> root.settings.land.gamma;
+                default-value: root.defaults.land.gamma;
+                value-text: round(root.settings.land.gamma * 100) / 100;
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            SettingHeading {
+                text: "Ocean";
+                modified: root.settings.ocean != root.defaults.ocean;
+                reset => {
+                    root.settings.ocean = root.defaults.ocean;
+                    root.edited();
+                }
+            }
+
+            cloud-floor-ocean-slider := SettingRow {
+                label: "Floor";
+                hint: "Brightness below which what is left of a cloud pixel after the haze removal counts as clear sky.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 0.5;
+                value <=> root.settings.ocean.floor;
+                default-value: root.defaults.ocean.floor;
+                value-text: round(root.settings.ocean.floor * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            cloud-gamma-ocean-slider := SettingRow {
+                label: "Gamma";
+                hint: "Contrast curve of the cloud layer: below one keeps only the dense tops, above one lifts the thin cloud.";
+                indent: 8px;
+                minimum: 0.1;
+                maximum: 2.0;
+                value <=> root.settings.ocean.gamma;
+                default-value: root.defaults.ocean.gamma;
+                value-text: round(root.settings.ocean.gamma * 100) / 100;
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+        }
+    }
+}

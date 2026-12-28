@@ -1,0 +1,365 @@
+import { SettingRow, SettingHeading, SettingGroup } from "../widgets.slint";
+import { CelestialSettings } from "../settings.slint";
+
+export component CelestialGroup inherits SettingGroup {
+    in-out property <CelestialSettings> settings;
+    in property <CelestialSettings> defaults;
+    in property <float> sky-fov-minimum;
+    in property <float> sky-fov-maximum;
+    callback edited();
+
+    title: "Celestial";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingHeading {
+            text: "Sky";
+            modified: root.settings.sky != root.defaults.sky;
+            reset => {
+                root.settings.sky = root.defaults.sky;
+                root.edited();
+            }
+        }
+
+        sky-fov-slider := SettingRow {
+            label: "Field of view";
+            hint: "How much sky the background lens covers across the short side of the picture, which is what sets the scale of the constellations and the Milky Way.";
+            indent: 8px;
+            minimum: root.sky-fov-minimum;
+            maximum: root.sky-fov-maximum;
+            value <=> root.settings.sky.fov;
+            default-value: root.defaults.sky.fov;
+            value-text: round(root.settings.sky.fov) + "°";
+            changed => { root.edited(); }
+        }
+
+        milky-way-intensity-slider := SettingRow {
+            label: "Milky Way";
+            hint: "Brightness of the diffuse galactic band behind the stars. Zero leaves it out of the frame.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.sky.milky-way;
+            default-value: root.defaults.sky.milky-way;
+            value-text: round(root.settings.sky.milky-way * 100) / 100 + "×";
+            changed => { root.edited(); }
+        }
+
+        SettingHeading {
+            text: "Sun";
+            modified: root.settings.sun != root.defaults.sun;
+            reset => {
+                root.settings.sun = root.defaults.sun;
+                root.edited();
+            }
+        }
+
+        sun-glow-slider := SettingRow {
+            label: "Glare";
+            hint: "Master strength of the Sun's glare, and the switch for the Sun itself: at zero neither the disk nor the glare is drawn.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 3.0;
+            value <=> root.settings.sun.glow;
+            default-value: root.defaults.sun.glow;
+            value-text: round(root.settings.sun.glow * 100) / 100 + "×";
+            changed => { root.edited(); }
+        }
+
+        sun-rays-slider := SettingRow {
+            label: "Rays";
+            hint: "Strength of the fine radial needles the eye itself adds around a bright source.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.sun.rays;
+            default-value: root.defaults.sun.rays;
+            value-text: round(root.settings.sun.rays * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        sun-size-slider := SettingRow {
+            label: "Size";
+            hint: "Multiplies the Sun's radius above its true half degree, the way the Moon's does. The glare's inner lobe grows with it and the rest of it does not.";
+            indent: 8px;
+            minimum: 1.0;
+            maximum: 8.0;
+            value <=> root.settings.sun.size;
+            default-value: root.defaults.sun.size;
+            value-text: round(root.settings.sun.size * 10) / 10 + "×";
+            changed => { root.edited(); }
+        }
+
+        sun-halo-radius-slider := SettingRow {
+            label: "Halo radius";
+            hint: "Angular radius of the faint colored ring around the glare.";
+            indent: 8px;
+            minimum: 1.5;
+            maximum: 8.0;
+            value <=> root.settings.sun.halo-radius;
+            default-value: root.defaults.sun.halo-radius;
+            value-text: round(root.settings.sun.halo-radius * 10) / 10 + "°";
+            changed => { root.edited(); }
+        }
+
+        sun-flare-slider := SettingRow {
+            label: "Lens flare";
+            hint: "Aperture spikes and lens ghosts, which belong to a camera rather than to an eye.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.sun.flare;
+            default-value: root.defaults.sun.flare;
+            value-text: round(root.settings.sun.flare * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        sun-horizon-boost-slider := SettingRow {
+            label: "Sunrise glare";
+            hint: "How much brighter the glare peaks as the disk clears the horizon, before the eye adjusts. One is the physical answer.";
+            indent: 8px;
+            minimum: 1.0;
+            maximum: 8.0;
+            value <=> root.settings.sun.horizon-boost;
+            default-value: root.defaults.sun.horizon-boost;
+            value-text: round(root.settings.sun.horizon-boost * 10) / 10 + "×";
+            changed => { root.edited(); }
+        }
+
+        sun-horizon-reach-slider := SettingRow {
+            label: "Adaptation";
+            hint: "How far above the horizon, in horizon depths, the eye takes to settle back to normal.";
+            indent: 8px;
+            minimum: 0.5;
+            maximum: 10.0;
+            value <=> root.settings.sun.horizon-reach;
+            default-value: root.defaults.sun.horizon-reach;
+            value-text: round(root.settings.sun.horizon-reach * 10) / 10;
+            changed => { root.edited(); }
+        }
+
+        sun-horizon-depth-slider := SettingRow {
+            label: "Horizon depth";
+            hint: "Thickness of the horizon zone in Sun diameters. Zero uses the painted atmosphere alone.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 4.0;
+            value <=> root.settings.sun.horizon-depth;
+            default-value: root.defaults.sun.horizon-depth;
+            value-text: round(root.settings.sun.horizon-depth * 10) / 10;
+            changed => { root.edited(); }
+        }
+
+        sun-reddening-slider := SettingRow {
+            label: "Reddening";
+            hint: "How much the low atmosphere colors the disk and the glare. One is the measured atmosphere. The warm band it spreads along the limb is the Atmosphere group's Sunrise band.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.sun.reddening;
+            default-value: root.defaults.sun.reddening;
+            value-text: round(root.settings.sun.reddening * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        sun-refraction-slider := SettingRow {
+            label: "Refraction";
+            hint: "Lifts and flattens the disk at the horizon the way the atmosphere bends its light.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 2.0;
+            value <=> root.settings.sun.refraction;
+            default-value: root.defaults.sun.refraction;
+            value-text: round(root.settings.sun.refraction * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        SettingHeading {
+            text: "Moon";
+            modified: root.settings.moon != root.defaults.moon;
+            reset => {
+                root.settings.moon = root.defaults.moon;
+                root.edited();
+            }
+        }
+
+        moon-brightness-slider := SettingRow {
+            label: "Brightness";
+            hint: "Brightness of the Moon's sunlit face, and the switch for the Moon itself: zero draws nothing.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 3.0;
+            value <=> root.settings.moon.brightness;
+            default-value: root.defaults.moon.brightness;
+            value-text: round(root.settings.moon.brightness * 100) / 100 + "×";
+            changed => { root.edited(); }
+        }
+
+        moon-size-slider := SettingRow {
+            label: "Size";
+            hint: "Multiplies the Moon's radius above its true half degree. A narrower sky field of view magnifies it honestly instead.";
+            indent: 8px;
+            minimum: 1.0;
+            maximum: 8.0;
+            value <=> root.settings.moon.size;
+            default-value: root.defaults.moon.size;
+            value-text: round(root.settings.moon.size * 10) / 10 + "×";
+            changed => { root.edited(); }
+        }
+
+        moon-earthshine-slider := SettingRow {
+            label: "Earthshine";
+            hint: "Floor under the Moon's unlit face, so a new moon does not disappear altogether.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 0.5;
+            value <=> root.settings.moon.earthshine;
+            default-value: root.defaults.moon.earthshine;
+            value-text: round(root.settings.moon.earthshine * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        SettingHeading {
+            text: "Solar eclipse";
+            modified: root.settings.eclipse != root.defaults.eclipse;
+            reset => {
+                root.settings.eclipse = root.defaults.eclipse;
+                root.edited();
+            }
+        }
+
+        eclipse-shadow-slider := SettingRow {
+            label: "Shadow on Earth";
+            hint: "How dark the Moon's shadow is drawn on the Earth during a solar eclipse. Drawn in the Blend surface mode.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 1.0;
+            value <=> root.settings.eclipse.shadow;
+            default-value: root.defaults.eclipse.shadow;
+            value-text: round(root.settings.eclipse.shadow * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        eclipse-umbra-slider := SettingRow {
+            label: "Umbra brightness";
+            hint: "How much light is drawn where the Sun is fully covered.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 0.5;
+            value <=> root.settings.eclipse.umbra;
+            default-value: root.defaults.eclipse.umbra;
+            value-text: round(root.settings.eclipse.umbra * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        eclipse-reach-slider := SettingRow {
+            label: "Shadow reach";
+            hint: "How far the shadow stays visible around its darkest place, like a camera's exposure: 100% shows the whole penumbra, lower values keep only the core.";
+            indent: 8px;
+            minimum: 0.05;
+            maximum: 1.0;
+            value <=> root.settings.eclipse.reach;
+            default-value: root.defaults.eclipse.reach;
+            value-text: round(root.settings.eclipse.reach * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        eclipse-falloff-slider := SettingRow {
+            label: "Shadow falloff";
+            hint: "How long the shadow stays dark going outward from the umbra. Higher values keep it dark farther.";
+            indent: 8px;
+            minimum: 0.1;
+            maximum: 1.5;
+            value <=> root.settings.eclipse.falloff;
+            default-value: root.defaults.eclipse.falloff;
+            value-text: round(root.settings.eclipse.falloff * 100) / 100;
+            changed => { root.edited(); }
+        }
+
+        SettingHeading {
+            text: "Stars";
+            modified: root.settings.stars != root.defaults.stars;
+            reset => {
+                root.settings.stars = root.defaults.stars;
+                root.edited();
+            }
+        }
+
+        star-intensity-slider := SettingRow {
+            label: "Brightness";
+            hint: "Display gain for the stars and the naked-eye planets, and the switch for both: zero leaves the sky empty.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 5.0;
+            value <=> root.settings.stars.intensity;
+            default-value: root.defaults.stars.intensity;
+            value-text: round(root.settings.stars.intensity * 100) / 100 + "×";
+            changed => { root.edited(); }
+        }
+
+        star-size-slider := SettingRow {
+            label: "Size";
+            hint: "Multiplies the compact core of each star, leaving its halo to the two glow sliders.";
+            indent: 8px;
+            minimum: 0.5;
+            maximum: 3.0;
+            value <=> root.settings.stars.size;
+            default-value: root.defaults.stars.size;
+            value-text: round(root.settings.stars.size * 100) / 100 + "×";
+            changed => { root.edited(); }
+        }
+
+        star-glow-strength-slider := SettingRow {
+            label: "Glow strength";
+            hint: "How pronounced the soft halo around the brighter stars is.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 3.0;
+            value <=> root.settings.stars.glow-strength;
+            default-value: root.defaults.stars.glow-strength;
+            value-text: round(root.settings.stars.glow-strength * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        star-glow-radius-slider := SettingRow {
+            label: "Glow radius";
+            hint: "How far that halo reaches, in pixels at 1080p; a larger frame scales it up on its own.";
+            indent: 8px;
+            minimum: 1.0;
+            maximum: 30.0;
+            value <=> root.settings.stars.glow-radius;
+            default-value: root.defaults.stars.glow-radius;
+            value-text: round(root.settings.stars.glow-radius * 10) / 10 + " px";
+            changed => { root.edited(); }
+        }
+
+        star-contrast-slider := SettingRow {
+            label: "Contrast";
+            hint: "Separation between bright and faint stars; below zero they even out, above zero the bright ones pull away.";
+            indent: 8px;
+            minimum: -1.0;
+            maximum: 1.0;
+            value <=> root.settings.stars.contrast;
+            default-value: root.defaults.stars.contrast;
+            value-text: round(root.settings.stars.contrast * 100) + "%";
+            changed => { root.edited(); }
+        }
+
+        star-mag-limit-slider := SettingRow {
+            label: "Faintest";
+            hint: "Dimmest apparent magnitude still drawn. The naked eye reaches about 6 under a dark sky, and the catalog stops at 7.";
+            indent: 8px;
+            minimum: 0.0;
+            maximum: 7.0;
+            value <=> root.settings.stars.mag-limit;
+            default-value: root.defaults.stars.mag-limit;
+            value-text: round(root.settings.stars.mag-limit * 10) / 10;
+            changed => { root.edited(); }
+        }
+    }
+}

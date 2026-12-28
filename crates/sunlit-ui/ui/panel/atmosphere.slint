@@ -1,0 +1,163 @@
+import { SettingRow, SettingCheck, SettingHeading, SettingGroup } from "../widgets.slint";
+import { AtmosphereSettings } from "../settings.slint";
+
+export component AtmosphereGroup inherits SettingGroup {
+    in-out property <AtmosphereSettings> settings;
+    in property <AtmosphereSettings> defaults;
+    callback edited();
+
+    title: "Atmosphere";
+    modified: root.settings != root.defaults;
+    reset => {
+        root.settings = root.defaults;
+        root.edited();
+    }
+    VerticalLayout {
+        spacing: 4px;
+
+        SettingCheck {
+            text: "Atmosphere glow";
+            hint: "Master switch for the three glowing shells around the globe.";
+            checked <=> root.settings.enabled;
+            toggled => { root.edited(); }
+        }
+
+        if root.settings.enabled :
+        VerticalLayout {
+            spacing: 4px;
+
+            SettingHeading {
+                text: "Rayleigh";
+                modified: root.settings.rayleigh != root.defaults.rayleigh;
+                reset => {
+                    root.settings.rayleigh = root.defaults.rayleigh;
+                    root.edited();
+                }
+            }
+
+            rayleigh-intensity-slider := SettingRow {
+                label: "Intensity";
+                hint: "Strength of the blue scattering halo that rings the daylit limb.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.rayleigh.intensity;
+                default-value: root.defaults.rayleigh.intensity;
+                value-text: round(root.settings.rayleigh.intensity * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            rayleigh-sharpness-slider := SettingRow {
+                label: "Sharpness";
+                hint: "How tightly that halo hugs the limb; higher leaves a thinner, harder band.";
+                indent: 8px;
+                minimum: 10.0;
+                maximum: 100.0;
+                value <=> root.settings.rayleigh.sharpness;
+                default-value: root.defaults.rayleigh.sharpness;
+                value-text: round(root.settings.rayleigh.sharpness * 10) / 10;
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            rayleigh-haze-slider := SettingRow {
+                label: "Haze";
+                hint: "How far the scattering bleeds inward over the disc itself rather than sitting on its edge.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.rayleigh.haze;
+                default-value: root.defaults.rayleigh.haze;
+                value-text: round(root.settings.rayleigh.haze * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            SettingHeading {
+                text: "Sunrise band";
+                modified: root.settings.sunrise != root.defaults.sunrise;
+                reset => {
+                    root.settings.sunrise = root.defaults.sunrise;
+                    root.edited();
+                }
+            }
+
+            atmo-sunrise-glow-slider := SettingRow {
+                label: "Brightness";
+                hint: "Brightness of the warm band the atmosphere takes around a rising or setting Sun.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 3.0;
+                value <=> root.settings.sunrise.glow;
+                default-value: root.defaults.sunrise.glow;
+                value-text: round(root.settings.sunrise.glow * 100) / 100 + "×";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            atmo-sunrise-width-slider := SettingRow {
+                label: "Band width";
+                hint: "How far along the horizon that band reaches from the Sun.";
+                indent: 8px;
+                minimum: 10.0;
+                maximum: 90.0;
+                value <=> root.settings.sunrise.width;
+                default-value: root.defaults.sunrise.width;
+                value-text: round(root.settings.sunrise.width) + "°";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            SettingHeading {
+                text: "Nightglow";
+                modified: root.settings.nightglow != root.defaults.nightglow;
+                reset => {
+                    root.settings.nightglow = root.defaults.nightglow;
+                    root.edited();
+                }
+            }
+
+            nightglow-intensity-slider := SettingRow {
+                label: "Intensity";
+                hint: "Strength of the faint airglow that traces the night limb.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.nightglow.intensity;
+                default-value: root.defaults.nightglow.intensity;
+                value-text: round(root.settings.nightglow.intensity * 100) + "%";
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            nightglow-balance-slider := SettingRow {
+                label: "Balance";
+                hint: "Mix between the orange sodium band and the green oxygen band of that airglow.";
+                indent: 8px;
+                minimum: 0.0;
+                maximum: 1.0;
+                value <=> root.settings.nightglow.balance;
+                default-value: root.defaults.nightglow.balance;
+                value-text: root.settings.nightglow.balance <= 0.01 ? "orange" :
+                            root.settings.nightglow.balance >= 0.99 ? "green" :
+                            round(root.settings.nightglow.balance * 100) / 100;
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+
+            nightglow-falloff-slider := SettingRow {
+                label: "Falloff";
+                hint: "How quickly the airglow fades with distance from the limb.";
+                indent: 8px;
+                minimum: 2.0;
+                maximum: 50.0;
+                value <=> root.settings.nightglow.falloff;
+                default-value: root.defaults.nightglow.falloff;
+                value-text: round(root.settings.nightglow.falloff * 10) / 10;
+                value-width: 35px;
+                changed => { root.edited(); }
+            }
+        }
+    }
+}

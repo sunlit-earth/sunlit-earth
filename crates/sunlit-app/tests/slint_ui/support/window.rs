@@ -105,7 +105,7 @@ pub(crate) fn saved_with(
 /// wrong reason.
 pub(crate) fn materialize(window: &MainWindow) {
     for id in [
-        "MainWindow::longitude-slider",
+        "CameraPositionGroup::longitude-slider",
         "MainWindow::display-mode-combo",
         "MainWindow::about-button",
     ] {

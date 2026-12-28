@@ -320,7 +320,10 @@ fn test_escape_closes_the_sheet_the_help_button_opened() {
     let sheets = |window: &MainWindow| {
         ElementHandle::find_by_element_id(window, "MainWindow::shortcut-sheet").count()
     };
-    let slider = slider_of(&the_element(&window, "MainWindow::latitude-slider"));
+    let slider = slider_of(&the_element(
+        &window,
+        "CameraPositionGroup::latitude-slider",
+    ));
     press_at(&window, point_in(&slider, 0.5, 0.5));
     press_at(
         &window,

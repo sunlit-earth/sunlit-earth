@@ -128,7 +128,7 @@ fn test_moving_one_slider_offers_three_resets() {
     let window = create_window();
     window.set_advanced_open(true);
 
-    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    let row = the_element(&window, "CelestialGroup::sun-glow-slider");
     move_off_its_value(&slider_of(&row));
 
     assert_eq!(
@@ -368,8 +368,8 @@ fn test_a_group_reset_turns_its_switch_back_on() {
     assert!(window.get_atmosphere().enabled);
     assert!(window.get_lighting().diffuse_shading);
     for id in [
-        "MainWindow::cloud-opacity-slider",
-        "MainWindow::rayleigh-intensity-slider",
+        "CloudsGroup::cloud-opacity-slider",
+        "AtmosphereGroup::rayleigh-intensity-slider",
     ] {
         the_element(&window, id);
     }
@@ -388,8 +388,8 @@ fn test_date_time_offers_a_reset_while_overridden() {
         ..window.get_datetime()
     });
     for id in [
-        "MainWindow::custom-hour-slider",
-        "MainWindow::custom-day-slider",
+        "DateTimeGroup::custom-hour-slider",
+        "DateTimeGroup::custom-day-slider",
     ] {
         let row = the_element(&window, id);
         move_off_its_value(&slider_of(&row));
@@ -466,7 +466,7 @@ fn test_a_reset_pushes_the_scene() {
     let counter = Rc::clone(&pushes);
     window.on_sliders_changed(move || counter.set(counter.get() + 1));
 
-    let row = the_element(&window, "MainWindow::sun-glow-slider");
+    let row = the_element(&window, "CelestialGroup::sun-glow-slider");
     let slider = slider_of(&row);
     for label in ["Reset Glare", "Reset Sun", "Reset Celestial"] {
         move_off_its_value(&slider);

@@ -6,7 +6,6 @@
 //! is the whole point: hiding the main window removes a client, it does not
 //! half-suspend the machinery.
 
-pub mod clock;
 mod cloud_worker;
 mod cover;
 pub mod excursion;
@@ -39,6 +38,7 @@ use crate::renderer::{
 use crate::scene::framing::{self, Framing};
 use crate::scene::sky::{self, SkyState};
 
+pub use crate::clock;
 use clock::Clock;
 use cloud_worker::{CloudWorker, FirstAnswer, spawn_cloud_worker};
 use cover::Automatic;

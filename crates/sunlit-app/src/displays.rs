@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use slint::{ComponentHandle, Model};
+use slint::Model;
 
 use sunlit_core::display::Monitor;
 use sunlit_core::display::layout::{self, DisplayMode, Framing, bounds_of};
@@ -165,7 +165,7 @@ fn diagram(monitors: &[Monitor], anchor: Option<usize>) -> Diagram {
 
 /// Fill in the models the Displays group is built from.
 ///
-/// Called at startup and again from [`replace_monitors`] whenever the engine
+/// Called at startup and again from [`crate::events::replace_monitors`] whenever the engine
 /// reports that the layout moved.
 pub fn apply_models_to_window(window: &MainWindow, monitors: &[Monitor]) {
     window.set_display_mode_options(shared(mode_options()));
@@ -184,41 +184,6 @@ pub fn apply_diagram_to_window(window: &MainWindow, monitors: &[Monitor], anchor
     let diagram = diagram(monitors, resolved);
     window.set_display_aspect(diagram.aspect);
     window.set_display_tiles(slint::ModelRc::new(slint::VecModel::from(diagram.tiles)));
-}
-
-/// Rebuild the Displays group around a layout that changed, and say which row
-/// the screen combo was put back on.
-///
-/// The row is returned rather than only set, because the write that sticks is
-/// the second of [`crate::ui_callbacks::set_combobox_indices`], which lands
-/// after Slint has processed the model change and therefore after this function
-/// returns. A test with no event loop has nothing else to assert against.
-///
-/// `stored_anchor` is the id in the config file, which is written the moment the
-/// plan changes and is therefore the anchor the engine is planning with. A
-/// screen that comes back gets its row back; one that is gone shows as the
-/// automatic row and the stored id is left alone.
-///
-/// Redrawing the diagram is also what hides the group when one screen is left
-/// and shows it again when a second returns, since the group is bound to the
-/// tile count.
-pub fn replace_monitors(
-    window: &MainWindow,
-    screens: &SharedMonitors,
-    monitors: Vec<Monitor>,
-    stored_anchor: &str,
-) -> i32 {
-    // The rows first: replacing a combo's model is what can move its index, and
-    // this one is putting four of them back where they already were.
-    let mut indices = crate::ui_callbacks::ComboIndices::of_window(window);
-    apply_models_to_window(window, &monitors);
-    let row = anchor_index(&screen_ids(&monitors), stored_anchor);
-    indices.display_anchor = row;
-    crate::ui_callbacks::set_combobox_indices(&window.as_weak(), indices);
-    let stored = (!stored_anchor.trim().is_empty()).then_some(stored_anchor);
-    apply_diagram_to_window(window, &monitors, stored);
-    set_monitors(screens, monitors);
-    row
 }
 
 /// The ids the screen combo's rows address, as the window holds them.

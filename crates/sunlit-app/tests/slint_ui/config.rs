@@ -452,7 +452,7 @@ fn test_save_preserves_settings_without_a_widget() {
 /// screen although it still counts as visible.
 #[test]
 fn test_geometry_is_kept_only_from_a_window_on_screen() {
-    use sunlit_earth::menu::is_on_screen;
+    use sunlit_earth::geometry::is_on_screen;
 
     let window = create_window();
     assert!(!is_on_screen(window.window()), "never shown");

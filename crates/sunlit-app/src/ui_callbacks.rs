@@ -1438,7 +1438,7 @@ pub fn read_config_from_window(window: &MainWindow, link: &EngineLink) -> AppCon
 ///
 /// `keep_stored_resolution` is the one exception to reading the window: with it
 /// set, the width in the window is a one-run override and the stored one wins.
-/// The geometry is read only when [`crate::menu::current_geometry`] has one, so
+/// The geometry is read only when [`crate::geometry::current_geometry`] has one, so
 /// a save while the window is hidden, minimized or in full screen keeps the
 /// stored one.
 pub fn read_config_from_window_onto(
@@ -1468,7 +1468,7 @@ pub fn read_config_from_window_onto(
         anchor_monitor: displays::anchor_to_store(window, &stored.anchor_monitor),
         ..stored.clone()
     };
-    if let Some((x, y, width, height)) = crate::menu::current_geometry(window) {
+    if let Some((x, y, width, height)) = crate::geometry::current_geometry(window) {
         config.window_x = Some(x);
         config.window_y = Some(y);
         config.window_width = Some(width);

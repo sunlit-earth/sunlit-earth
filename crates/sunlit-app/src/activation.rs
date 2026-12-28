@@ -15,7 +15,6 @@
 //! the session id on Windows, which is also the scope of the guard's mutex
 //! there, and the uid on Unix.
 
-use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +29,7 @@ use slint::ComponentHandle;
 use tracing::{debug, info, warn};
 
 use crate::engine_client::EngineLink;
+use crate::percent::{percent_decode, percent_encode};
 use crate::{MainWindow, OlderVersionWindow};
 
 /// How long a second launch keeps trying to connect, which covers a first
@@ -152,39 +152,6 @@ fn non_empty_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
-/// Percent-encode everything but ASCII letters, digits and `-._~/\:`, so a
-/// value of any characters fits on one line and never holds a `=`.
-pub(crate) fn percent_encode(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~/\\:".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            let _ = write!(out, "%{byte:02X}");
-        }
-    }
-    out
-}
-
-/// The other side of [`percent_encode`]. `None` for a `%` not followed by two
-/// hex digits, or bytes that are not UTF-8.
-pub(crate) fn percent_decode(value: &str) -> Option<String> {
-    let bytes = value.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 /// The name of the activation socket for an instance name and a user.
 ///
 /// :param instance: the name the single-instance guard is taken under
@@ -299,14 +266,6 @@ fn describe_failures(failures: &[(&Address, String)]) -> String {
 #[must_use]
 pub fn user_part() -> String {
     platform::user_part()
-}
-
-/// The X11 server time a startup notification id carries in its `_TIME`
-/// suffix, which a window manager compares against the user's last input.
-#[must_use]
-pub fn startup_time(startup_id: &str) -> Option<u32> {
-    let at = startup_id.rfind("_TIME")?;
-    startup_id[at + "_TIME".len()..].parse().ok()
 }
 
 /// A socket that is bound and not yet being answered.
@@ -630,7 +589,7 @@ pub fn activate(window: &MainWindow, engine: &EngineLink, launch: &Launch) {
             launch.version.as_deref().unwrap_or_default(),
         );
     }
-    crate::ipc::signal(&format!("activated version_differs={differs}"));
+    crate::signals::signal(&format!("activated version_differs={differs}"));
 }
 
 /// Open the notice that the launched copy, another version, did not start.

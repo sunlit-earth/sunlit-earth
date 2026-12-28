@@ -408,8 +408,8 @@ pub fn export_from_ipc(path: &str, width: u32, height: u32, format: ExportFormat
     });
     match started {
         Some(Ok(())) => {}
-        Some(Err(reason)) => crate::ipc::signal(&format!("export_failed reason={reason}")),
-        None => crate::ipc::signal("export_failed reason=the export sheet is not wired"),
+        Some(Err(reason)) => crate::signals::signal(&format!("export_failed reason={reason}")),
+        None => crate::signals::signal("export_failed reason=the export sheet is not wired"),
     }
 }
 
@@ -719,7 +719,7 @@ impl Controller {
                     with(|c| c.start(true));
                 } else if started.elapsed() > Duration::from_mins(2) || !is_open() {
                     keep.stop();
-                    crate::ipc::signal("export_failed reason=the scene did not become ready");
+                    crate::signals::signal("export_failed reason=the scene did not become ready");
                     with(Controller::close_if_answered_hidden);
                 }
             },
@@ -745,7 +745,7 @@ impl Controller {
     fn refuse(&mut self, window: &MainWindow, text: &str, ipc: bool) {
         Self::show_status(window, text, false);
         if ipc {
-            crate::ipc::signal(&format!("export_failed reason={text}"));
+            crate::signals::signal(&format!("export_failed reason={text}"));
             self.close_if_answered_hidden();
         }
     }
@@ -758,7 +758,7 @@ impl Controller {
         let state = window.global::<ExportState>();
         if self.exporting() {
             if ipc {
-                crate::ipc::signal("export_failed reason=an export is already running");
+                crate::signals::signal("export_failed reason=an export is already running");
             }
             return;
         }
@@ -909,7 +909,7 @@ impl Controller {
                     Self::check_replace(window);
                 }
                 if job.ipc {
-                    crate::ipc::signal(&format!("exported path={}", path.display()));
+                    crate::signals::signal(&format!("exported path={}", path.display()));
                 }
             }
             Report::Done(Err(reason)) => {
@@ -918,7 +918,7 @@ impl Controller {
                     Self::show_status(window, &reason, true);
                 }
                 if job.ipc {
-                    crate::ipc::signal(&format!("export_failed reason={reason}"));
+                    crate::signals::signal(&format!("export_failed reason={reason}"));
                 }
             }
             Report::Cancelled => {
@@ -927,7 +927,7 @@ impl Controller {
                     Self::show_status(window, "Cancelled.", true);
                 }
                 if job.ipc {
-                    crate::ipc::signal("export_failed reason=cancelled");
+                    crate::signals::signal("export_failed reason=cancelled");
                 }
             }
             Report::Progress(_) => {}

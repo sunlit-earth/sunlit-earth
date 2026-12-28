@@ -72,7 +72,7 @@ impl Autostart {
         format!(
             "autostart state={} exe={}",
             self.state_name(),
-            crate::activation::percent_encode(
+            crate::percent::percent_encode(
                 &self
                     .exe()
                     .map_or_default(|exe| exe.to_string_lossy().into_owned())
@@ -102,7 +102,7 @@ impl AutostartSignal {
         };
         Some(Self {
             state: field("state")?.to_owned(),
-            exe: crate::activation::percent_decode(field("exe")?)?,
+            exe: crate::percent::percent_decode(field("exe")?)?,
         })
     }
 }

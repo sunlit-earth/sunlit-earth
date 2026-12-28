@@ -207,13 +207,6 @@ fn answers_beyond_the_limit_are_refused_and_a_finished_one_frees_its_place() {
 }
 
 #[test]
-fn the_startup_time_is_the_ids_time_suffix() {
-    assert_eq!(startup_time("kdeinit;host;1234;0_TIME5678"), Some(5678));
-    assert_eq!(startup_time("no-time-here"), None);
-    assert_eq!(startup_time("broken_TIMEnow"), None);
-}
-
-#[test]
 fn a_hidden_second_launch_does_not_connect() {
     let instance = format!("sunlit-earth-activation-quiet-{}", std::process::id());
     let (tx, rx) = crossbeam_channel::bounded(1);

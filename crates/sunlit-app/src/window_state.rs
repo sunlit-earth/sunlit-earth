@@ -427,7 +427,7 @@ mod focus {
             return;
         };
         let time = startup_id
-            .and_then(crate::activation::startup_time)
+            .and_then(super::startup_time)
             .unwrap_or(x11rb::CURRENT_TIME);
         if let Err(e) = request_focus(window, time) {
             debug!("the window manager could not be asked to focus the window: {e}");
@@ -493,9 +493,17 @@ mod focus {
     pub(super) fn after_show(_handle: RawWindowHandle, _startup_id: Option<&str>) {}
 }
 
+/// The X11 server time a startup notification id carries in its `_TIME`
+/// suffix, which a window manager compares against the user's last input.
+#[must_use]
+pub fn startup_time(startup_id: &str) -> Option<u32> {
+    let at = startup_id.rfind("_TIME")?;
+    startup_id[at + "_TIME".len()..].parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::keeps_dock_icon;
+    use super::{keeps_dock_icon, startup_time};
 
     #[test]
     fn the_dock_icon_goes_with_the_last_window() {
@@ -555,5 +563,12 @@ mod tests {
     fn another_window_on_screen_keeps_the_dock_icon() {
         assert!(keeps_dock_icon([true]));
         assert!(keeps_dock_icon([false, true]));
+    }
+
+    #[test]
+    fn the_startup_time_is_the_ids_time_suffix() {
+        assert_eq!(startup_time("kdeinit;host;1234;0_TIME5678"), Some(5678));
+        assert_eq!(startup_time("no-time-here"), None);
+        assert_eq!(startup_time("broken_TIMEnow"), None);
     }
 }

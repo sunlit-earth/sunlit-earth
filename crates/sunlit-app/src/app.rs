@@ -19,7 +19,7 @@ use sunlit_core::renderer;
 use crate::MainWindow;
 use crate::cli::{Cli, Commands, Mode, TrayStart};
 use crate::displays;
-use crate::engine_client::{self, EngineLink};
+use crate::engine_client::EngineLink;
 use crate::headless::{run_displays, run_render};
 use crate::logging::init_logging;
 use crate::startup::{effective_texture_resolution, engine_config, quality_tier};
@@ -180,7 +180,7 @@ fn older_version_running(tray_start: TrayStart, why: &str) {
         error!("the window that says so could not be shown: {e}");
         return;
     }
-    crate::ipc::signal("older_version_notice");
+    crate::signals::signal("older_version_notice");
     if let Err(e) = slint::run_event_loop() {
         error!("the event loop failed: {e}");
     }
@@ -463,7 +463,7 @@ fn start_engine(
     let startup_refresh_done = Arc::new(AtomicBool::new(!auto_refresh_at_startup));
     let refresh_flag = Arc::clone(&startup_refresh_done);
     let (refresh_tx, refresh_rx) = crossbeam_channel::bounded::<()>(1);
-    let on_event = engine_client::event_forwarder(window, screens, move || {
+    let on_event = crate::events::event_forwarder(window, screens, move || {
         if !refresh_flag.swap(true, Ordering::SeqCst) {
             let _ = refresh_tx.try_send(());
         }
@@ -682,7 +682,7 @@ fn register_close_handler(window: &MainWindow, link: &EngineLink, use_tray: bool
         let engine_link = link.clone();
         window.window().on_close_requested(move || {
             if let Some(win) = window_weak.upgrade() {
-                crate::menu::save_geometry(&win);
+                crate::geometry::save_geometry(&win);
                 crate::full_screen::leave(&win);
             }
             debug!("main window hidden (minimized to tray)");
@@ -769,7 +769,7 @@ fn report_windowing(window: slint::Weak<MainWindow>, attempt: u32) {
             "the window is a {} client",
             windowing.name()
         );
-        crate::ipc::signal(&windowing.line());
+        crate::signals::signal(&windowing.line());
     });
 }
 

@@ -38,6 +38,7 @@ use std::io::{BufRead, BufReader, Write};
 use slint::ComponentHandle;
 
 use crate::engine_client::EngineLink;
+use crate::signals::signal;
 use interprocess::local_socket::traits::ListenerExt;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, ToNsName};
 use sunlit_core::assets::cloud_source::DownloadCount;
@@ -159,7 +160,7 @@ fn dispatch_command(cmd: &str, window_weak: &slint::Weak<crate::MainWindow>, eng
             slint::invoke_from_event_loop(move || {
                 if let Some(win) = ww.upgrade() {
                     debug!("ipc: hiding window");
-                    crate::menu::save_geometry(&win);
+                    crate::geometry::save_geometry(&win);
                     crate::window_state::hide(&win, &engine);
                 }
                 signal("window_hidden");
@@ -660,14 +661,6 @@ fn report_full_screen(
             report_full_screen(window, target, looks + 1, Some(size), steady);
         }
     });
-}
-
-pub(crate) fn signal(name: &str) {
-    let msg = format!("SIGNAL:{name}\n");
-    let stdout = std::io::stdout();
-    let mut lock = stdout.lock();
-    let _ = lock.write_all(msg.as_bytes());
-    let _ = lock.flush();
 }
 
 #[cfg(test)]

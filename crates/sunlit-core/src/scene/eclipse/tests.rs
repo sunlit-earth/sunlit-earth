@@ -1,6 +1,16 @@
-use time::macros::datetime;
+use std::f32::consts::PI;
 
+use glam::DVec3;
+use time::macros::datetime;
+use time::{Duration, OffsetDateTime, UtcOffset};
+
+use super::ground::axis_point;
+use super::light::rings_left;
+use super::search::{Found, found_from};
 use super::*;
+use crate::scene::disk_occlusion::overlap_area;
+use crate::scene::scene_time::{EARLIEST, LATEST};
+use crate::scene::sky;
 
 fn sky_shadow(at: OffsetDateTime) -> ShadowAxis {
     sky::shadow_at(at)

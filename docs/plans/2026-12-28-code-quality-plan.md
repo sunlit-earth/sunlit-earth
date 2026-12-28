@@ -286,6 +286,7 @@ Platform checks of `refactor/quality`:
 | a85e55e7 | `macos-build.yml`, `check` mode, Intel | green |
 | a85e55e7 | `ci.yml`, Linux, Windows and macOS on Apple Silicon | green. The macOS job got a runner on the second attempt |
 | a85e55e7 | `release.yml` without publishing | green for Windows, Linux on both architectures and macOS on Intel. The Apple Silicon build got no runner in two attempts, so it has not run |
+| 694bf921 | clippy and `cargo test --workspace` on Windows, clippy and `cargo unit` in WSL, `macos-build.yml` in `check` mode on Intel | green, 2,294 tests on Windows with the names unchanged |
 
 ## Declined findings
 

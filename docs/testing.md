@@ -20,7 +20,7 @@ cargo test --test engine
 cargo test --test logic        # core and the app have one
 ```
 
-The unit tests of `sunlit-platform` need no GPU and no graphics crate: `cargo test -p sunlit-platform` compiles neither `wgpu` nor `naga`.
+The unit tests of `sunlit-platform` need no GPU and no graphics crate: `cargo test -p sunlit-platform` compiles neither `wgpu` nor `naga`. From an empty target directory on Windows it built 61 crates in 29 s and ran the 195 tests in 5 s (2026-12-28).
 
 `-p <crate>` works too, but it makes cargo resolve features for that package alone and compile its own copy of the dependencies that come out different, 83 crates and 86 seconds for `cargo test -p sunlit-core` the first time (2026-12-28). Clippy includes the workspace's pedantic lint configuration. For an HTML coverage report, install `cargo-llvm-cov` and run:
 

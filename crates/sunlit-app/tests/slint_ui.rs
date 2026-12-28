@@ -1274,6 +1274,149 @@ fn test_load_defaults_pushes_the_configs_combo_rows() {
     assert_eq!(pushed.texture_index, defaults.texture_index);
 }
 
+/// A wired window whose auto-refresh controls run the app's own callbacks,
+/// from `saved`, which is also in the config file, and the tray beside it.
+fn window_with_auto_refresh(
+    saved: &AppConfig,
+) -> (
+    MainWindow,
+    crossbeam_channel::Receiver<sunlit_core::engine::EngineCommand>,
+    Rc<sunlit_earth::TrayIcon>,
+) {
+    let (window, sent, link) = wired_window_and_link();
+    sunlit_core::config::save_config(saved);
+    ui_callbacks::apply_config_to_window(&window, saved);
+    let tray = Rc::new(wired_tray(&window));
+    ui_callbacks::register_auto_refresh_callback(&window, &link, saved, Some(Rc::clone(&tray)));
+    sent.try_iter().for_each(drop);
+    (window, sent, tray)
+}
+
+/// The schedule the engine was last told to keep, if any, and how often it
+/// was asked for a wallpaper.
+fn schedule_and_publishes(
+    sent: &crossbeam_channel::Receiver<sunlit_core::engine::EngineCommand>,
+) -> (Option<(bool, std::time::Duration)>, usize) {
+    use sunlit_core::engine::EngineCommand;
+    let mut schedule = None;
+    let mut publishes = 0;
+    for command in sent.try_iter() {
+        match command {
+            EngineCommand::SetAutoRefresh { enabled, interval } => {
+                schedule = Some((enabled, interval));
+            }
+            EngineCommand::RenderWallpaperNow => publishes += 1,
+            _ => {}
+        }
+    }
+    (schedule, publishes)
+}
+
+fn saved_config_text() -> String {
+    std::fs::read_to_string(scratch_user_state().join("config.toml")).expect("a saved config")
+}
+
+fn auto_refresh_config(enabled: bool, minutes: u32) -> AppConfig {
+    AppConfig {
+        auto_refresh_enabled: enabled,
+        auto_refresh_interval_minutes: minutes,
+        ..AppConfig::default()
+    }
+}
+
+/// Load Defaults and Revert to Saved hand the auto-refresh they put into the
+/// window to the engine and the tray as well. They set no wallpaper and leave
+/// the config file as it was.
+#[test]
+fn test_load_defaults_and_revert_apply_the_auto_refresh() {
+    let minutes = |config: &AppConfig| {
+        std::time::Duration::from_mins(u64::from(config.auto_refresh_interval_minutes))
+    };
+    let defaults = AppConfig::default();
+    let saved = auto_refresh_config(
+        !defaults.auto_refresh_enabled,
+        defaults.auto_refresh_interval_minutes + 7,
+    );
+    let (window, sent, tray) = window_with_auto_refresh(&saved);
+    let file = saved_config_text();
+
+    window.invoke_load_defaults();
+    assert_eq!(
+        schedule_and_publishes(&sent),
+        (Some((defaults.auto_refresh_enabled, minutes(&defaults))), 0),
+        "load defaults"
+    );
+    assert_eq!(
+        tray.get_auto_refresh_enabled(),
+        defaults.auto_refresh_enabled
+    );
+
+    window.invoke_reset();
+    assert_eq!(
+        schedule_and_publishes(&sent),
+        (Some((saved.auto_refresh_enabled, minutes(&saved))), 0),
+        "revert to saved"
+    );
+    assert_eq!(tray.get_auto_refresh_enabled(), saved.auto_refresh_enabled);
+
+    let_pass(3000);
+    assert!(saved_config_text() == file, "an action saved the config");
+}
+
+/// Enabling the auto-refresh by hand sets a wallpaper at once and changing
+/// the interval of a running one does not, also when Revert to Saved was what
+/// turned it off or on before.
+#[test]
+fn test_the_refresh_on_enable_counts_from_what_revert_left() {
+    let (window, sent, _tray) = window_with_auto_refresh(&auto_refresh_config(true, 5));
+
+    sunlit_core::config::save_config(&auto_refresh_config(false, 5));
+    window.invoke_reset();
+    schedule_and_publishes(&sent);
+    window.set_auto_refresh_enabled(true);
+    window.invoke_auto_refresh_changed();
+    assert_eq!(
+        schedule_and_publishes(&sent).1,
+        1,
+        "enabled by hand after a revert turned it off"
+    );
+
+    window.set_auto_refresh_enabled(false);
+    window.invoke_auto_refresh_changed();
+    sunlit_core::config::save_config(&auto_refresh_config(true, 5));
+    window.invoke_reset();
+    schedule_and_publishes(&sent);
+    window.set_auto_refresh_interval(9.0);
+    window.invoke_auto_refresh_changed();
+    assert_eq!(
+        schedule_and_publishes(&sent).1,
+        0,
+        "only the interval changed after a revert turned it on"
+    );
+}
+
+/// An interval still waiting to be written when Load Defaults replaces it is
+/// not written, since the save would take the defaults with it.
+#[test]
+fn test_load_defaults_drops_an_interval_waiting_to_be_saved() {
+    let (window, _sent, _tray) = window_with_auto_refresh(&auto_refresh_config(true, 5));
+    let file = saved_config_text();
+
+    window.set_auto_refresh_interval(9.0);
+    window.invoke_auto_refresh_interval_moved();
+    window.invoke_load_defaults();
+    let_pass(3000);
+    assert!(saved_config_text() == file, "the defaults were saved");
+
+    window.set_auto_refresh_interval(9.0);
+    window.invoke_auto_refresh_interval_moved();
+    let_pass(3000);
+    assert!(
+        saved_config_text() != file,
+        "the premise: an interval left alone is written"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Advanced section visibility toggle tests
 // ---------------------------------------------------------------------------

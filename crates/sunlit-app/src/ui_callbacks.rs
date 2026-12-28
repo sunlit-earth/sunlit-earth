@@ -1,5 +1,7 @@
 //! UI callback registration and config-to-window bridge functions.
 
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use slint::ComponentHandle;
@@ -692,9 +694,13 @@ pub fn register_action_callbacks(
 /// Put a whole config into the window, the engine and the diagram at once.
 ///
 /// Load-defaults and reset differ only in where the config comes from. Both
-/// replace every setting rather than one, which is why the texture resolution
-/// and the display plan are sent explicitly: neither travels in `SceneParams`,
-/// and the engine holds its own copy of each.
+/// replace every setting rather than one, which is why the texture resolution,
+/// the display plan and the auto-refresh are sent explicitly: none travels in
+/// `SceneParams`, and the engine holds its own copy of each.
+///
+/// Neither saves the config, nor sets a wallpaper when it turns the
+/// auto-refresh on: they put settings back, and the desktop changes when the
+/// schedule next falls due.
 fn apply_whole_config(
     window: &MainWindow,
     engine: &EngineLink,
@@ -725,6 +731,10 @@ fn apply_whole_config(
         mode: config.display_mode,
         anchor: config.anchor(),
     });
+    send_auto_refresh(engine, window);
+    if let Some(controls) = AUTO_REFRESH.with(|slot| slot.borrow().upgrade()) {
+        controls.follow(window);
+    }
     engine.push_params(window);
 }
 
@@ -760,6 +770,38 @@ pub fn register_display_callbacks(
     });
 }
 
+/// What the auto-refresh callbacks keep between calls. Load-defaults and reset
+/// change the setting without calling them, and bring it up to date through
+/// [`AUTO_REFRESH`].
+struct AutoRefreshControls {
+    tray: Option<Rc<crate::TrayIcon>>,
+    /// What the window last showed, which tells switching the auto-refresh on
+    /// from changing the interval of a running one.
+    enabled: Cell<bool>,
+    /// Holds an interval that is not saved yet.
+    save_timer: slint::Timer,
+}
+
+thread_local! {
+    /// The registered controls, which the window's callbacks own.
+    static AUTO_REFRESH: RefCell<Weak<AutoRefreshControls>> = const { RefCell::new(Weak::new()) };
+}
+
+impl AutoRefreshControls {
+    /// Take over what the window shows, and drop an interval still waiting to
+    /// be saved: the caller's change either saves it or replaces it.
+    ///
+    /// :returns: whether the auto-refresh was on before
+    fn follow(&self, window: &MainWindow) -> bool {
+        self.save_timer.stop();
+        let enabled = window.get_auto_refresh_enabled();
+        if let Some(tray) = &self.tray {
+            tray.set_auto_refresh_enabled(enabled);
+        }
+        self.enabled.replace(enabled)
+    }
+}
+
 /// Wire the auto-refresh controls to the engine's scheduler and the tray mark.
 ///
 /// Two callbacks, because the interval slider reports every pixel of a drag:
@@ -771,36 +813,31 @@ pub fn register_auto_refresh_callback(
     window: &MainWindow,
     link: &EngineLink,
     config: &AppConfig,
-    tray: Option<std::rc::Rc<crate::TrayIcon>>,
+    tray: Option<Rc<crate::TrayIcon>>,
 ) {
-    let save_timer = std::rc::Rc::new(slint::Timer::default());
+    let controls = Rc::new(AutoRefreshControls {
+        tray,
+        enabled: Cell::new(config.auto_refresh_enabled),
+        save_timer: slint::Timer::default(),
+    });
+    AUTO_REFRESH.with(|slot| *slot.borrow_mut() = Rc::downgrade(&controls));
 
     let window_weak = window.as_weak();
     let engine = link.clone();
-    let prev_enabled = std::cell::Cell::new(config.auto_refresh_enabled);
-    let settled = std::rc::Rc::clone(&save_timer);
+    let settled = Rc::clone(&controls);
     window.on_auto_refresh_changed(move || {
         let Some(win) = window_weak.upgrade() else {
             return;
         };
-        let enabled = win.get_auto_refresh_enabled();
-        let was_enabled = prev_enabled.replace(enabled);
-
-        // Keep the tray's mark in step with the main window.
-        if let Some(tray) = tray.as_ref() {
-            crate::tray::follow_auto_refresh(tray, enabled);
-        }
-
+        let was_enabled = settled.follow(&win);
         send_auto_refresh(&engine, &win);
 
-        if enabled && !was_enabled {
+        if win.get_auto_refresh_enabled() && !was_enabled {
             info!("auto-refresh: immediate refresh on enable");
             engine.push_params(&win);
             engine.send(EngineCommand::RenderWallpaperNow);
         }
 
-        // What this writes covers anything the timer below was still holding.
-        settled.stop();
         config::save_config(&read_config_from_window(&win, &engine));
     });
 
@@ -814,7 +851,7 @@ pub fn register_auto_refresh_callback(
 
         let deferred_window = window_weak.clone();
         let deferred_engine = engine.clone();
-        save_timer.start(
+        controls.save_timer.start(
             slint::TimerMode::SingleShot,
             AUTO_REFRESH_SAVE_DELAY,
             move || {

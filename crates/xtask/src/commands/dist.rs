@@ -28,13 +28,15 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::commands::bundle::{self, Bundled};
-use crate::commands::vm;
 use crate::guest::artifacts;
 use crate::guest::job::{self, OutputTail};
 use crate::guest::toolchain::Toolchain;
 use crate::provider;
 use crate::provider::target::{Image, Target};
 use crate::runner::{Cmd, Runner};
+use crate::session;
+use crate::session::explain::{Prepared, Staging, lifecycle_explainer};
+use crate::session::request::BootRequest;
 use crate::store::state::StartReason;
 use crate::store::{self, Store};
 use crate::util;
@@ -924,9 +926,9 @@ fn one_target(
 
     // Both images are checked before anything boots, so a missing or expired
     // desktop image is refused up front rather than after a twenty-minute build.
-    vm::check_image(store, builder, options.allow_expired)?;
+    session::check_image(store, builder, options.allow_expired)?;
     if options.verify {
-        vm::check_image(store, desktop, options.allow_expired)?;
+        session::check_image(store, desktop, options.allow_expired)?;
     }
     let builder_info = builder_info(store, builder)?;
     // Read before anything boots too, for the same reason: a bundle is named
@@ -1165,13 +1167,13 @@ fn build_in_builder(
     kept: &mut Option<Image>,
 ) -> Result<PathBuf, String> {
     let target = builder.target();
-    let mut session = vm::boot(
+    let mut session = session::boot(
         runner,
         store,
         builder,
         StartReason::Dist,
         options.allow_expired,
-        vm::BootRequest::PLAIN,
+        BootRequest::PLAIN,
     )?;
 
     // From here the guest exists, so nothing may return without saying what
@@ -1245,13 +1247,13 @@ fn build_in_builder(
             }
         }
         Ok(_) => {
-            let enhanced = vm::hand_over(&mut session, store);
+            let enhanced = session::hand_over(&mut session, store);
             println!(
                 "{}",
-                vm::lifecycle_explainer(
+                lifecycle_explainer(
                     builder,
-                    vm::Prepared {
-                        staged: vm::Staging::skipped_for(
+                    Prepared {
+                        staged: Staging::skipped_for(
                             store,
                             provider::target::HostOs::current(),
                             target
@@ -1263,7 +1265,7 @@ fn build_in_builder(
             );
             println!("{}", kept_builder_note(builder));
         }
-        Err(_) => println!("{}", vm::after_failure(&mut session, store, keep)),
+        Err(_) => println!("{}", session::after_failure(&mut session, store, keep)),
     }
     outcome
 }
@@ -1303,13 +1305,13 @@ fn verify_in_desktop(
     let target = desktop.target();
     println!();
     println!("  verifying it in the {desktop} guest, which did not build it");
-    let mut session = vm::boot(
+    let mut session = session::boot(
         runner,
         store,
         desktop,
         StartReason::Dist,
         options.allow_expired,
-        vm::BootRequest::PLAIN,
+        BootRequest::PLAIN,
     )?;
 
     let outcome = (|| -> Result<Verified, String> {
@@ -1429,13 +1431,13 @@ fn verify_in_desktop(
             }
         }
         Ok(_) => {
-            let enhanced = vm::hand_over(&mut session, store);
+            let enhanced = session::hand_over(&mut session, store);
             println!(
                 "{}",
-                vm::lifecycle_explainer(
+                lifecycle_explainer(
                     desktop,
-                    vm::Prepared {
-                        staged: vm::Staging::skipped_for(
+                    Prepared {
+                        staged: Staging::skipped_for(
                             store,
                             provider::target::HostOs::current(),
                             target
@@ -1447,7 +1449,7 @@ fn verify_in_desktop(
             );
             println!("{}", kept_desktop_note(bundled.is_some()));
         }
-        Err(_) => println!("{}", vm::after_failure(&mut session, store, keep)),
+        Err(_) => println!("{}", session::after_failure(&mut session, store, keep)),
     }
     outcome
 }

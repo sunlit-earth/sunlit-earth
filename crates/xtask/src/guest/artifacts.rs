@@ -13,12 +13,12 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::commands::vm::Session;
 use crate::guest::cargo_json::{self, Artifact};
 use crate::guest::handover;
 use crate::provider;
 use crate::provider::target::{HostOs, Image, Target};
 use crate::runner::{Cmd, Runner};
+use crate::session::Session;
 use crate::store::inventory::ImageCondition;
 use crate::store::{self, Store};
 
@@ -555,7 +555,7 @@ fn builder_session<'a>(
     builder: Image,
     allow_expired: bool,
 ) -> Result<(Session<'a>, Found), String> {
-    let existing = crate::commands::vm::load_state(store, builder);
+    let existing = crate::session::load_state(store, builder);
     let running = existing.as_ref().is_some_and(|state| {
         crate::provider::for_state(runner, store, state)
             .is_ok_and(|provider| provider.is_running(state))
@@ -564,19 +564,19 @@ fn builder_session<'a>(
     let session = match (found, existing) {
         (Found::Running, Some(state)) => {
             println!("  the {builder} guest is already up; building in it as it stands");
-            crate::commands::vm::adopt(runner, store, builder, state)?
+            crate::session::adopt(runner, store, builder, state)?
         }
         (Found::Stopped, Some(state)) => {
             println!("  resuming the stopped {builder} guest, with its build directory");
-            crate::commands::vm::resume(runner, store, builder, state)?
+            crate::session::resume(runner, store, builder, state)?
         }
-        _ => crate::commands::vm::boot(
+        _ => crate::session::boot(
             runner,
             store,
             builder,
             crate::store::state::StartReason::Suite,
             allow_expired,
-            crate::commands::vm::BootRequest::PLAIN,
+            crate::session::request::BootRequest::PLAIN,
         )?,
     };
     Ok((session, found))
@@ -710,11 +710,11 @@ pub fn left_stopped_line(vm_name: &str, how: crate::provider::Stopped) -> String
     )
 }
 
-fn leave_stopped(store: &Store, mut session: crate::commands::vm::Session, builder: Image) {
+fn leave_stopped(store: &Store, mut session: crate::session::Session, builder: Image) {
     match session.provider.stop(&session.state) {
         Ok(how) => {
             session.state.stopped = true;
-            if let Err(e) = crate::commands::vm::write_state(store, builder, &session.state) {
+            if let Err(e) = crate::session::write_state(store, builder, &session.state) {
                 println!("warning: the guest is stopped, but its record still says otherwise: {e}");
                 return;
             }

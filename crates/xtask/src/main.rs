@@ -15,6 +15,7 @@ mod guest;
 mod host;
 mod provider;
 mod runner;
+mod session;
 mod store;
 #[cfg(test)]
 mod test_support;
@@ -32,6 +33,7 @@ use crate::host::facts;
 use crate::provider::desktop::{Desktop, SessionType};
 use crate::provider::target::{HostOs, Image};
 use crate::runner::RealRunner;
+use crate::session::request::BootRequest;
 
 #[derive(Parser)]
 #[command(
@@ -240,8 +242,8 @@ struct SessionArgs {
 }
 
 impl SessionArgs {
-    fn with_screens(self, screens: u16) -> vm::BootRequest {
-        vm::BootRequest {
+    fn with_screens(self, screens: u16) -> BootRequest {
+        BootRequest {
             desktop: self.desktop,
             session_type: self.session_type,
             screens,

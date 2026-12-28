@@ -23,11 +23,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::commands::{build_hyperv, build_image, vm};
+use crate::commands::{build_hyperv, build_image};
 use crate::guest::toolchain::Toolchain;
 use crate::provider::target::{HostOs, Image, ProviderKind, Target};
 use crate::provider::{self, Provider, hyperv, qemu};
 use crate::runner::{Cmd, Runner};
+use crate::session;
 use crate::store::manifest::ParentRecord;
 use crate::store::state::{RunState, StartReason};
 use crate::store::{self, Store};
@@ -93,8 +94,8 @@ pub fn run(runner: &dyn Runner, store: &Store, image: Image, host: HostOs) -> Re
 
     let backing = check_parent(store, parent, image, host)?;
     build_image::ensure_ssh_key(runner, store)?;
-    vm::check_no_other_vm(runner, store, image)?;
-    vm::clear_stale_state(runner, store, image)?;
+    session::check_no_other_vm(runner, store, image)?;
+    session::clear_stale_state(runner, store, image)?;
 
     let build_dir = store.build_dir(image);
     std::fs::create_dir_all(&build_dir)
@@ -238,7 +239,7 @@ fn provision(
     // early: a guest with no record is invisible to `vm status` and `vm down`,
     // and a differencing child with nothing recording it is a file nothing knows
     // is a build.
-    vm::write_state(store, image, &state)?;
+    session::write_state(store, image, &state)?;
 
     let host = HostOs::current();
     let provider: Box<dyn Provider + '_> = match backing.provider {
@@ -249,7 +250,7 @@ fn provision(
     create_child(runner, store, image, backing, staged, &state, host)?;
     fill_in_address(&mut state, backing.provider)?;
     provider.start(&mut state)?;
-    vm::write_state(store, image, &state)?;
+    session::write_state(store, image, &state)?;
     println!(
         "{} is running; waiting for it to answer on SSH",
         state.vm_name

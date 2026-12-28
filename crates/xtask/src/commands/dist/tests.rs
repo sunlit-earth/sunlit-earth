@@ -547,3 +547,37 @@ fn what_the_artifact_needs_to_run_is_stated_per_target() {
     assert!(linux.contains("2.35"), "{linux}");
     assert!(linux.contains("fontconfig"), "{linux}");
 }
+
+/// The flag on its own keeps the last guest of the run, which for a
+/// verifying `dist` is the desktop image: a text offering the builder has
+/// to name the command that actually leaves the builder up.
+#[test]
+fn the_command_that_keeps_a_builder_is_one_that_keeps_a_builder() {
+    use crate::session::explain::keep_command;
+    for image in Image::ALL {
+        let text = keep_command(image);
+        if !image.is_builder() {
+            assert!(!text.contains("--no-verify"), "{text}");
+            continue;
+        }
+        let options = Options {
+            which: match image.target() {
+                Target::Windows => Which::Windows,
+                Target::Linux => Which::Linux,
+            },
+            keep: true,
+            verify: !text.contains("--no-verify"),
+            allow_expired: false,
+            allow_dirty: false,
+        };
+        let boot = Boot {
+            target: image.target(),
+            builder: true,
+            failed: false,
+        };
+        assert!(
+            keeps_guest(options, boot),
+            "`{text}` does not keep the {image} guest"
+        );
+    }
+}

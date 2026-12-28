@@ -25,11 +25,11 @@ use std::time::{Duration, Instant};
 
 use crate::commands::build_image;
 use crate::commands::build_watch::{Action, Guest, Sample, Trend, report};
-use crate::commands::vm;
 use crate::guest::ssh::{self, SshTarget};
 use crate::provider::hyperv;
 use crate::provider::target::{HostOs, Image, ProviderKind};
 use crate::runner::{Runner, powershell, ps_quote};
+use crate::session;
 use crate::store::state::{RunState, StartReason};
 use crate::store::{self, Store, windows_media};
 use crate::util::{self, format_bytes, format_duration};
@@ -575,8 +575,8 @@ fn build(runner: &dyn Runner, store: &Store, image: Image) -> Result<u8, String>
     // One VM at a time, and nothing of ours left running: the build VM carries
     // the same name a runtime guest does, so both questions are the ones the
     // boot path already asks.
-    vm::check_no_other_vm(runner, store, image)?;
-    vm::clear_stale_state(runner, store, image)?;
+    session::check_no_other_vm(runner, store, image)?;
+    session::clear_stale_state(runner, store, image)?;
 
     let build_dir = store.build_dir(image);
     std::fs::create_dir_all(&build_dir)
@@ -599,7 +599,7 @@ fn build(runner: &dyn Runner, store: &Store, image: Image) -> Result<u8, String>
     let mut state = build_state(store, image);
     let disk = state.overlay.clone();
     let _ = std::fs::remove_file(&disk);
-    vm::write_state(store, image, &state)?;
+    session::write_state(store, image, &state)?;
 
     // From here on a VM may exist, so from here on every failure says what is
     // there. Including the one that creates it: the create script is one
@@ -686,7 +686,7 @@ fn install_windows(
         &format!("Start-VM -Name {}", ps_quote(&state.vm_name)),
     )?;
     state.started_unix = util::now_unix();
-    vm::write_state(store, image, state)?;
+    session::write_state(store, image, state)?;
     println!(
         "{} is running; Windows Setup takes it from here",
         state.vm_name
@@ -783,7 +783,7 @@ fn watch_install(
                 if !addressed && let Some(address) = hyperv::first_usable_ipv4(&probe.addresses) {
                     addressed = true;
                     state.ssh_host.clone_from(&address);
-                    vm::write_state(store, image, state)?;
+                    session::write_state(store, image, state)?;
                     report(
                         "guest",
                         &format!("{} is at {address}, so Windows is up", state.vm_name),

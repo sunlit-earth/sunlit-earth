@@ -8,12 +8,14 @@ use std::time::Duration;
 
 use clap::ValueEnum;
 
-use crate::commands::vm;
 use crate::guest::artifacts::{self, GuestPaths};
 use crate::guest::job;
 use crate::provider;
 use crate::provider::target::{Image, Target};
 use crate::runner::{Cmd, Runner};
+use crate::session;
+use crate::session::explain::{Prepared, Staging, lifecycle_explainer};
+use crate::session::request::BootRequest;
 use crate::store;
 use crate::store::state::StartReason;
 
@@ -183,7 +185,7 @@ pub fn run(
     location: Where,
     keep: bool,
     allow_expired: bool,
-    request: vm::BootRequest,
+    request: BootRequest,
 ) -> Result<u8, String> {
     match location.guest() {
         None if request.desktop.is_some() => Err(
@@ -238,7 +240,7 @@ fn run_in_guest(
     target: Target,
     keep: bool,
     allow_expired: bool,
-    request: vm::BootRequest,
+    request: BootRequest,
 ) -> Result<u8, String> {
     // The suite runs in the desktop image of that operating system, which is
     // the only one of its two images with a session to run windowed tests in.
@@ -261,7 +263,7 @@ fn run_in_guest(
     // runs at a time.
     let built = artifacts::build(runner, &store, target, allow_expired)?;
 
-    let mut session = vm::boot(
+    let mut session = session::boot(
         runner,
         &store,
         image,
@@ -275,7 +277,7 @@ fn run_in_guest(
     let paths = match artifacts::stage(&store, &session, &built) {
         Ok(paths) => paths,
         Err(e) => {
-            println!("{}", vm::after_failure(&mut session, &store, keep));
+            println!("{}", session::after_failure(&mut session, &store, keep));
             return Err(e);
         }
     };
@@ -327,13 +329,13 @@ fn run_in_guest(
     if keep {
         // The run is over, so the console session is nobody's any more and the
         // guest can offer the enhanced session that would have taken it.
-        let enhanced_session = vm::hand_over(&mut session, &store);
+        let enhanced_session = session::hand_over(&mut session, &store);
         println!(
             "{}",
-            vm::lifecycle_explainer(
+            lifecycle_explainer(
                 image,
-                vm::Prepared {
-                    staged: vm::Staging::Done,
+                Prepared {
+                    staged: Staging::Done,
                     console: session.provider.kind(),
                     enhanced_session
                 }

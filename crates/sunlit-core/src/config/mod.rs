@@ -1,6 +1,8 @@
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -627,7 +629,8 @@ pub fn load_and_upgrade_config() -> AppConfig {
 /// so a file handed to `render --config` keeps its bytes.
 ///
 /// Returns `AppConfig::default()` if the file does not exist, cannot be read,
-/// or contains invalid TOML. A read or parse failure is logged at `warn`.
+/// or contains invalid TOML. A read or parse failure is logged at `warn`, and
+/// the next save to `path` keeps a copy of the file; see [`save_config`].
 pub fn load_config_from(path: &Path) -> AppConfig {
     load(path).map_or_else(AppConfig::default, |loaded| loaded.config)
 }
@@ -639,6 +642,25 @@ struct Loaded {
     config: AppConfig,
 }
 
+/// The files whose last failed load no save has dealt with yet.
+///
+/// The settings this process holds are not the ones in such a file, so a save
+/// must keep it even where it reads well by then: a lock can go away, and a
+/// person can repair the file while the app runs.
+static NOT_LOADED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+fn not_loaded() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    NOT_LOADED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Parse and migrate the text of a config file, leaving its values as they are.
+fn parse(text: &str) -> Result<(Migrated, AppConfig), toml::de::Error> {
+    let mut doc = toml::from_str::<toml::Table>(text)?;
+    let migrated = migrate(&mut doc);
+    let file = doc.try_into::<ConfigFile>()?;
+    Ok((migrated, file.sunlit.earth))
+}
+
 /// Parse, migrate, deserialize and sanitize `path`, or `None` when it holds
 /// nothing usable, which every caller answers with the defaults.
 fn load(path: &Path) -> Option<Loaded> {
@@ -647,16 +669,12 @@ fn load(path: &Path) -> Option<Loaded> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
             warn!(path = %path.display(), error = %e, "could not read config file");
+            not_loaded().insert(path.to_path_buf());
             return None;
         }
     };
-    let parsed = toml::from_str::<toml::Table>(&original).and_then(|mut doc| {
-        let migrated = migrate(&mut doc);
-        Ok((migrated, doc.try_into::<ConfigFile>()?))
-    });
-    match parsed {
-        Ok((migrated, file)) => {
-            let mut config = file.sunlit.earth;
+    match parse(&original) {
+        Ok((migrated, mut config)) => {
             config.sanitize();
             migrated.log(path);
             Some(Loaded {
@@ -667,6 +685,7 @@ fn load(path: &Path) -> Option<Loaded> {
         }
         Err(e) => {
             warn!(path = %path.display(), error = %e, "could not parse config file");
+            not_loaded().insert(path.to_path_buf());
             None
         }
     }
@@ -675,7 +694,7 @@ fn load(path: &Path) -> Option<Loaded> {
 /// [`load_config_from`], then write a file from an older build back at this
 /// build's version once its original is safe in [`backup_path`].
 ///
-/// A file that fails to load is left for the next save to replace, as before.
+/// A file that fails to load is left as it is, for the next save to set aside.
 fn load_and_upgrade(path: &Path) -> AppConfig {
     let Some(loaded) = load(path) else {
         return AppConfig::default();
@@ -706,10 +725,7 @@ fn back_up(path: &Path, version: u32, original: &str) -> bool {
     if backup.exists() {
         return true;
     }
-    let unfinished = crate::files::unfinished(&backup, "~");
-    if let Err(e) = fs::write(&unfinished, original).and_then(|()| fs::rename(&unfinished, &backup))
-    {
-        let _ = fs::remove_file(&unfinished);
+    if let Err(e) = write_whole(&backup, original.as_bytes()) {
         warn!(
             path = %backup.display(),
             error = %e,
@@ -720,11 +736,72 @@ fn back_up(path: &Path, version: u32, original: &str) -> bool {
     true
 }
 
+/// Put `bytes` at `path` in one step, leaving nothing behind on a failure.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let unfinished = crate::files::unfinished(path, "~");
+    fs::write(&unfinished, bytes)
+        .and_then(|()| fs::rename(&unfinished, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&unfinished);
+        })
+}
+
+/// Copy a config file that did not load to `config.toml.bad`, so that a save
+/// can replace it. Returns whether the save may go ahead: not where the file
+/// cannot be read or copied.
+///
+/// An earlier copy is never overwritten. It may be the one that holds the
+/// person's settings, with only defaults in the files since, so a further copy
+/// is numbered, `config.toml.bad.1` and up, unless its bytes are kept already.
+fn set_aside_if_not_loaded(path: &Path) -> bool {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(e) => {
+            warn!(path = %path.display(), error = %e, "could not read the config file about to be replaced; config not saved");
+            return false;
+        }
+    };
+    let loads = || str::from_utf8(&bytes).is_ok_and(|text| parse(text).is_ok());
+    if !not_loaded().contains(path) && loads() {
+        return true;
+    }
+
+    let mut copy = path.as_os_str().to_os_string();
+    copy.push(".bad");
+    let first = copy.clone();
+    for number in 1.. {
+        let candidate = Path::new(&copy);
+        if fs::read(candidate).is_ok_and(|kept| kept == bytes) {
+            return true;
+        }
+        if !candidate.exists() {
+            break;
+        }
+        copy.clone_from(&first);
+        copy.push(format!(".{number}"));
+    }
+    let copy = PathBuf::from(copy);
+    match write_whole(&copy, &bytes) {
+        Ok(()) => {
+            warn!(path = %path.display(), copy = %copy.display(), "kept a copy of the config file that did not load");
+            true
+        }
+        Err(e) => {
+            warn!(copy = %copy.display(), error = %e, "could not copy the config file that did not load; config not saved");
+            false
+        }
+    }
+}
+
 /// Save the app configuration to disk.
 ///
 /// Uses an atomic write strategy: writes to a temporary file with a `~`
 /// suffix, then renames it to the final path. Creates the parent directory
 /// if it does not exist. Errors are logged at `warn` and never propagated.
+///
+/// A file in the way that did not load is copied to `config.toml.bad` first,
+/// and where that is not possible nothing is saved.
 pub fn save_config(config: &AppConfig) {
     let Some(path) = config_path() else {
         warn!("could not determine config directory; config not saved");
@@ -735,6 +812,9 @@ pub fn save_config(config: &AppConfig) {
 
 /// Save config to a specific path (used by both the public API and tests).
 fn save_config_to(config: &AppConfig, path: &Path) {
+    if !set_aside_if_not_loaded(path) {
+        return;
+    }
     let file = ConfigFile {
         version: CONFIG_VERSION,
         sunlit: SunlitSection {
@@ -742,6 +822,7 @@ fn save_config_to(config: &AppConfig, path: &Path) {
         },
     };
     crate::files::write_toml(&file, path, "config");
+    not_loaded().remove(path);
 }
 
 /// Find the index in `aa_counts` of the count the renderer draws with when
@@ -1548,6 +1629,118 @@ sky_fov = 111.0
             assert_eq!(fs::read_to_string(&path).unwrap(), contents);
             assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 1);
         }
+    }
+
+    /// Every file beside `path` whose name says it did not load, in name order.
+    fn kept_aside(path: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(path.parent().expect("a parent"))
+            .expect("the scratch directory")
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains(".bad"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn closing_the_window_keeps_a_config_that_did_not_load() {
+        let scratch = ScratchDir::new("config_bad_kept");
+        let _user_state = crate::user_state::scratch_for_this_thread(scratch.path());
+        let path = config_path().expect("the scratch config");
+        let typo = "[sunlit.earth]\nlatitude = 12.0\nlongitude = \"two\"\n";
+        fs::write(&path, typo).expect("write the config");
+
+        save_window_geometry(1, 2, 300, 200);
+
+        assert_eq!(
+            fs::read_to_string(scratch.join("config.toml.bad")).expect("a copy"),
+            typo
+        );
+        assert_eq!(load_config().window_x, Some(1));
+
+        // The file is this build's own now, and no later save touches the copy.
+        save_window_geometry(3, 4, 300, 200);
+        save_config(&load_config());
+        assert_eq!(kept_aside(&path), ["config.toml.bad"]);
+        assert_eq!(
+            fs::read_to_string(scratch.join("config.toml.bad")).expect("the copy"),
+            typo
+        );
+        assert_eq!(load_config().window_x, Some(3));
+    }
+
+    #[test]
+    fn a_second_config_that_does_not_load_leaves_the_first_copy_alone() {
+        let scratch = ScratchDir::new("config_bad_twice");
+        let path = scratch.join("config.toml");
+        for text in ["first = [", "second = [", "first = ["] {
+            fs::write(&path, text).expect("write the config");
+            save_config_to(&AppConfig::default(), &path);
+            assert_eq!(load_config_from(&path), AppConfig::default());
+        }
+
+        assert_eq!(kept_aside(&path), ["config.toml.bad", "config.toml.bad.1"]);
+        for (name, text) in [
+            ("config.toml.bad", "first = ["),
+            ("config.toml.bad.1", "second = ["),
+        ] {
+            assert_eq!(
+                fs::read_to_string(scratch.join(name)).expect("a copy"),
+                text
+            );
+        }
+    }
+
+    /// What the process holds are the defaults, so the file it could not read
+    /// is not its to replace, even once it can be read.
+    #[test]
+    #[cfg(windows)]
+    fn a_locked_config_is_not_overwritten_and_is_kept_once_it_can_be_read() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+
+        let scratch = ScratchDir::new("config_locked");
+        let path = scratch.join("config.toml");
+        let settings = AppConfig {
+            longitude: 42.0,
+            ..AppConfig::default()
+        };
+        save_config_to(&settings, &path);
+        let original = fs::read_to_string(&path).expect("the config");
+
+        // Shared for deletion alone, so a rename over it would succeed.
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(4)
+            .open(&path)
+            .expect("lock the config");
+        let loaded = load_config_from(&path);
+        assert_eq!(loaded, AppConfig::default());
+        save_config_to(&loaded, &path);
+        drop(lock);
+        assert_eq!(fs::read_to_string(&path).expect("the config"), original);
+        assert!(kept_aside(&path).is_empty());
+
+        save_config_to(&loaded, &path);
+        assert_eq!(
+            fs::read_to_string(scratch.join("config.toml.bad")).expect("a copy"),
+            original
+        );
+        assert_eq!(load_config_from(&path), loaded);
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_read_is_not_overwritten() {
+        let scratch = ScratchDir::new("config_unreadable");
+        let path = scratch.join("config.toml");
+        fs::create_dir(&path).expect("stand a directory in the way");
+        save_config_to(&AppConfig::default(), &path);
+        assert!(path.is_dir());
+        assert_eq!(
+            fs::read_dir(scratch.path()).expect("the scratch").count(),
+            1,
+            "a save that is skipped writes nothing"
+        );
     }
 
     #[test]
